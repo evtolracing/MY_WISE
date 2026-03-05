@@ -53,6 +53,7 @@ export function useTasks(filters = {}) {
       const { data: task, error } = await supabase
         .from('tasks')
         .insert({
+          user_id:            user.id,
           title:              data.title,
           description:        data.description ?? null,
           status:             data.status ?? 'todo',

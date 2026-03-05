@@ -54,6 +54,7 @@ export function useEvents(viewDate = new Date(), viewMode = 'month') {
       const { data: ev, error } = await supabase
         .from('events')
         .insert({
+          user_id:     user.id,
           title:       data.title,
           description: data.description ?? null,
           start_at:    data.start_at,

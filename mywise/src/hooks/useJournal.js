@@ -38,6 +38,7 @@ export function useJournal(search = '') {
       const { data: entry, error } = await supabase
         .from('journal_entries')
         .insert({
+          user_id:     user.id,
           title:       data.title || null,
           content:     data.content,
           mood:        data.mood ?? null,

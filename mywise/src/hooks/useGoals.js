@@ -45,6 +45,7 @@ export function useGoals(filters = {}) {
       const { data: goal, error } = await supabase
         .from('goals')
         .insert({
+          user_id:       user.id,
           title:         data.title,
           description:   data.description ?? null,
           life_area_id:  data.life_area_id ?? null,
@@ -64,6 +65,7 @@ export function useGoals(filters = {}) {
         await supabase.from('goal_milestones').insert(
           data.milestones.map((m, i) => ({
             goal_id:    goal.id,
+            user_id:    user.id,
             title:      m,
             sort_order: i,
           }))

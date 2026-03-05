@@ -51,6 +51,7 @@ export function useHabits() {
       const { data: habit, error } = await supabase
         .from('habits')
         .insert({
+          user_id:      user.id,
           name:         data.name,
           description:  data.description ?? null,
           frequency:    data.frequency ?? 'daily',
@@ -98,8 +99,9 @@ export function useHabits() {
       const { data, error } = await supabase
         .from('habit_logs')
         .upsert({
-          habit_id:    habitId,
-          logged_date: todayStr,
+          user_id:      user.id,
+          habit_id:     habitId,
+          logged_date:  todayStr,
           value,
           note,
           completed_at: new Date().toISOString(),
