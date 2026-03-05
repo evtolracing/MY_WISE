@@ -22,8 +22,8 @@ CREATE INDEX IF NOT EXISTS conversations_title_search_idx
 CREATE INDEX IF NOT EXISTS messages_content_search_idx
   ON messages USING gin(to_tsvector('english', content));
 
--- Enable realtime on messages table (if not already)
-ALTER PUBLICATION supabase_realtime ADD TABLE conversations;
+-- Enable realtime on conversations table (if not already)
+DO $$ BEGIN ALTER PUBLICATION supabase_realtime ADD TABLE conversations; EXCEPTION WHEN duplicate_object THEN NULL; END $$;
 
 -- Function: auto-update conversation updated_at when message is added
 CREATE OR REPLACE FUNCTION update_conversation_on_message()

@@ -5,7 +5,8 @@
 
 -- Enable required extensions
 CREATE EXTENSION IF NOT EXISTS "uuid-ossp";
-CREATE EXTENSION IF NOT EXISTS "pg_cron";
+-- pg_cron must be enabled via Supabase Dashboard > Extensions
+-- CREATE EXTENSION IF NOT EXISTS "pg_cron";
 
 -- ── Profiles ─────────────────────────────────────────────────
 CREATE TABLE IF NOT EXISTS profiles (
@@ -264,13 +265,18 @@ ALTER TABLE habit_logs         ENABLE ROW LEVEL SECURITY;
 ALTER TABLE integrations       ENABLE ROW LEVEL SECURITY;
 ALTER TABLE notifications      ENABLE ROW LEVEL SECURITY;
 
--- Policies: all access scoped to authenticated user
+-- Profiles: use id (not user_id)
+CREATE POLICY "profiles_own" ON profiles
+  FOR ALL USING (auth.uid() = id)
+  WITH CHECK (auth.uid() = id);
+
+-- Policies: all access scoped to authenticated user (excludes profiles)
 DO $$
 DECLARE
   t TEXT;
 BEGIN
   FOREACH t IN ARRAY ARRAY[
-    'profiles','life_areas','tasks','goals','events','agents',
+    'life_areas','tasks','goals','events','agents',
     'agent_runs','conversations','messages','journal_entries',
     'habits','habit_logs','integrations','notifications'
   ] LOOP
@@ -281,12 +287,6 @@ BEGIN
     ', t, t);
   END LOOP;
 END $$;
-
--- Profiles: use id instead of user_id
-DROP POLICY IF EXISTS "profiles_user_policy" ON profiles;
-CREATE POLICY "profiles_own" ON profiles
-  FOR ALL USING (auth.uid() = id)
-  WITH CHECK (auth.uid() = id);
 
 -- ============================================================
 -- TRIGGERS: auto-update updated_at
@@ -354,7 +354,7 @@ CREATE TRIGGER on_auth_user_created
 -- REALTIME: enable for key tables
 -- ============================================================
 
-ALTER PUBLICATION supabase_realtime ADD TABLE notifications;
-ALTER PUBLICATION supabase_realtime ADD TABLE agent_runs;
-ALTER PUBLICATION supabase_realtime ADD TABLE tasks;
-ALTER PUBLICATION supabase_realtime ADD TABLE messages;
+DO $$ BEGIN ALTER PUBLICATION supabase_realtime ADD TABLE notifications; EXCEPTION WHEN duplicate_object THEN NULL; END $$;
+DO $$ BEGIN ALTER PUBLICATION supabase_realtime ADD TABLE agent_runs; EXCEPTION WHEN duplicate_object THEN NULL; END $$;
+DO $$ BEGIN ALTER PUBLICATION supabase_realtime ADD TABLE tasks; EXCEPTION WHEN duplicate_object THEN NULL; END $$;
+DO $$ BEGIN ALTER PUBLICATION supabase_realtime ADD TABLE messages; EXCEPTION WHEN duplicate_object THEN NULL; END $$;
