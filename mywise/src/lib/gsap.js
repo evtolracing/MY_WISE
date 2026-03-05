@@ -7,6 +7,9 @@ import { TextPlugin } from 'gsap/TextPlugin'
 // Register all GSAP plugins once
 gsap.registerPlugin(ScrollTrigger, Flip, TextPlugin)
 
+// Suppress "target not found" warnings for elements that haven't rendered yet
+gsap.config({ nullTargetWarn: false })
+
 export { gsap, ScrollTrigger, Flip }
 
 // ─── Hook: animate element on mount ─────────────────────────────────────────
@@ -35,9 +38,11 @@ export function useStaggerAnimation(selector = '[data-stagger]', deps = []) {
 
   useEffect(() => {
     if (!containerRef.current) return
+    const targets = containerRef.current.querySelectorAll(selector)
+    if (!targets.length) return
     const ctx = gsap.context(() => {
       gsap.fromTo(
-        containerRef.current.querySelectorAll(selector),
+        targets,
         { opacity: 0, y: 24, scale: 0.97 },
         {
           opacity: 1,

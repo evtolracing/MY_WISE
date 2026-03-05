@@ -6,6 +6,10 @@ import { tokens } from '@/theme'
 export default function ProtectedRoute({ children }) {
   const { user, loading, initialized } = useAuthStore()
 
+  // If we have a user, always render — don't block on loading
+  if (user) return children
+
+  // Still initializing (no user yet) — show spinner
   if (!initialized || loading) {
     return (
       <Box
@@ -22,9 +26,6 @@ export default function ProtectedRoute({ children }) {
     )
   }
 
-  if (!user) {
-    return <Navigate to="/login" replace />
-  }
-
-  return children
+  // Initialized, not loading, no user — redirect to login
+  return <Navigate to="/login" replace />
 }

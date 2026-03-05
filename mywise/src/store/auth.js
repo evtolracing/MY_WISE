@@ -26,7 +26,12 @@ export const useAuthStore = create((set, get) => ({
 
   initialize: async () => {
     try {
-      const { data: { session } } = await auth.getSession()
+      // Race getSession against a timeout so the app never hangs
+      const result = await Promise.race([
+        auth.getSession(),
+        new Promise((resolve) => setTimeout(() => resolve({ data: { session: null } }), 4000)),
+      ])
+      const session = result?.data?.session ?? null
       set({ session, user: session?.user ?? null, loading: false, initialized: true })
 
       if (session?.user) {
@@ -55,7 +60,16 @@ export const useAuthStore = create((set, get) => ({
         set({ loading: false })
         throw error
       }
-      set({ loading: false })
+      // Set user/session immediately so ProtectedRoute never sees loading:true without a user
+      const session = data.session
+      set({
+        session,
+        user: session?.user ?? null,
+        loading: false,
+      })
+      if (session?.user) {
+        get().loadProfile(session.user.id)
+      }
       return data
     } catch (err) {
       set({ loading: false })

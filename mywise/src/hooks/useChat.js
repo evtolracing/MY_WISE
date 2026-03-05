@@ -157,6 +157,10 @@ export function useChat(conversationId = null) {
         .map((m) => ({ role: m.role, content: m.content }))
         .concat([{ role: 'user', content: userText }])
 
+      // Ensure we have a fresh access token
+      const { data: { session: freshSession } } = await supabase.auth.getSession()
+      const token = freshSession?.access_token || session?.access_token
+
       // Call edge function with SSE streaming
       const response = await fetch(
         `${import.meta.env.VITE_SUPABASE_URL}/functions/v1/chat`,
@@ -164,7 +168,7 @@ export function useChat(conversationId = null) {
           method: 'POST',
           headers: {
             'Content-Type':  'application/json',
-            'Authorization': `Bearer ${session.access_token}`,
+            'Authorization': `Bearer ${token}`,
           },
           body: JSON.stringify({
             messages:       apiMessages,

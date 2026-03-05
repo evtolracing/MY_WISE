@@ -83,13 +83,15 @@ export function useJournal(search = '') {
 
   // ── AI writing prompt ───────────────────────────────────────────────────
   const generatePrompt = async (theme = null) => {
-    if (!session?.access_token) return null
+    const { data: { session: freshSession } } = await supabase.auth.getSession()
+    const token = freshSession?.access_token || session?.access_token
+    if (!token) return null
     try {
       const res = await fetch(
         `${import.meta.env.VITE_SUPABASE_URL}/functions/v1/chat`,
         {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${session.access_token}` },
+          headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
           body: JSON.stringify({
             messages: [{
               role: 'user',

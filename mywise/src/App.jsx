@@ -35,6 +35,11 @@ function AuthProvider({ children }) {
     const { data: { subscription } } = supabase.auth.onAuthStateChange(
       async (event, session) => {
         setSession(session)
+        // Ensure loading resolves even if initialize() is slow
+        const store = useAuthStore.getState()
+        if (!store.initialized) {
+          useAuthStore.setState({ loading: false, initialized: true })
+        }
         if (session?.user) {
           await loadProfile(session.user.id)
           queryClient.invalidateQueries()
