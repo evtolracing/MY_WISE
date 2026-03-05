@@ -1,22 +1,216 @@
-import { Box, Typography } from '@mui/material'
+import { useState, useCallback } from 'react'
+import {
+  Box, Typography, Button, IconButton, ToggleButton,
+  ToggleButtonGroup, alpha, Tooltip, Popover, Chip,
+} from '@mui/material'
+import {
+  ChevronLeftRounded, ChevronRightRounded, TodayRounded,
+  AddRounded, SyncRounded, CalendarViewMonthRounded,
+  CalendarViewWeekRounded, OpenInNewRounded,
+} from '@mui/icons-material'
+import { format, addMonths, subMonths, addWeeks, subWeeks } from 'date-fns'
+import { motion } from 'framer-motion'
 import { tokens } from '@/theme'
+import { useEvents } from '@/hooks/useEvents'
+import { MonthGrid, WeekGrid, EventDetail } from '@/components/calendar/CalendarGrid'
+import EventForm from '@/components/calendar/EventForm'
+import { WiseDrawer } from '@/components/common/WiseDrawer'
+import { AgentPulse } from '@/components/common/SpringAnimations'
 
 export default function CalendarPage() {
+  const [viewDate, setViewDate]       = useState(new Date())
+  const [viewMode, setViewMode]       = useState('month')
+  const [drawerOpen, setDrawerOpen]   = useState(false)
+  const [editingEvent, setEditingEvent] = useState(null)
+  const [initialSlot, setInitialSlot] = useState(null)
+
+  // Popover for event detail
+  const [popoverAnchor, setPopoverAnchor] = useState(null)
+  const [popoverEvent, setPopoverEvent]   = useState(null)
+
+  const {
+    events, isLoading,
+    createEvent, updateEvent, deleteEvent,
+    syncGoogle, isSyncing,
+  } = useEvents(viewDate, viewMode)
+
+  // Navigation
+  const goBack = () => {
+    if (viewMode === 'week') setViewDate((d) => subWeeks(d, 1))
+    else setViewDate((d) => subMonths(d, 1))
+  }
+  const goForward = () => {
+    if (viewMode === 'week') setViewDate((d) => addWeeks(d, 1))
+    else setViewDate((d) => addMonths(d, 1))
+  }
+  const goToday = () => setViewDate(new Date())
+
+  // Title display
+  const headerTitle = viewMode === 'week'
+    ? `${format(viewDate, 'MMM d')} – ${format(addWeeks(viewDate, 0), 'MMM d, yyyy')}`
+    : format(viewDate, 'MMMM yyyy')
+
+  const openCreate = (slot = null) => {
+    setEditingEvent(null)
+    setInitialSlot(slot)
+    setPopoverAnchor(null)
+    setPopoverEvent(null)
+    setDrawerOpen(true)
+  }
+
+  const openEdit = (event) => {
+    setEditingEvent(event)
+    setInitialSlot(null)
+    setPopoverAnchor(null)
+    setPopoverEvent(null)
+    setDrawerOpen(true)
+  }
+
+  const openEventDetail = useCallback((event, anchor) => {
+    setPopoverEvent(event)
+    setPopoverAnchor(anchor ?? null)
+  }, [])
+
+  const handleEventClick = useCallback((event) => {
+    setPopoverEvent(event)
+    setPopoverAnchor(document.getElementById('calendar-root'))
+  }, [])
+
+  const handleSave = (data) => {
+    if (editingEvent) updateEvent({ id: editingEvent.id, ...data })
+    else createEvent(data)
+    setDrawerOpen(false)
+  }
+
+  const handleDelete = (id) => {
+    deleteEvent(id)
+    setPopoverEvent(null)
+    setPopoverAnchor(null)
+  }
+
+  const isDesktop = typeof window !== 'undefined' && window.innerWidth > 768
+
   return (
-    <Box sx={{ p: 3 }}>
-      <Typography
-        sx={{
-          fontFamily: '"Instrument Serif", serif',
-          fontSize: '2rem',
-          color: tokens.text.primary,
-          mb: 1,
+    <Box id="calendar-root" sx={{ display: 'flex', flexDirection: 'column', height: '100%', overflow: 'hidden' }}>
+
+      {/* Header toolbar */}
+      <Box sx={{
+        px: 3, py: 1.75, flexShrink: 0,
+        display: 'flex', alignItems: 'center', gap: 2,
+        borderBottom: `1px solid ${tokens.border.subtle}`,
+        background: `${tokens.bg.surface}CC`, backdropFilter: 'blur(12px)',
+        flexWrap: 'wrap',
+      }}>
+        {/* Navigation */}
+        <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.5 }}>
+          <IconButton size="small" onClick={goBack}>
+            <ChevronLeftRounded sx={{ fontSize: 20, color: tokens.text.secondary }} />
+          </IconButton>
+          <IconButton size="small" onClick={goForward}>
+            <ChevronRightRounded sx={{ fontSize: 20, color: tokens.text.secondary }} />
+          </IconButton>
+          <Button size="small" variant="outlined" onClick={goToday} startIcon={<TodayRounded sx={{ fontSize: 14 }} />}
+            sx={{ ml: 0.5, fontSize: '0.75rem', px: 1.25 }}>
+            Today
+          </Button>
+        </Box>
+
+        {/* Title */}
+        <Typography sx={{ fontFamily: '"Instrument Serif", serif', fontSize: '1.4rem', color: tokens.text.primary, flex: 1 }}>
+          {headerTitle}
+        </Typography>
+
+        {/* Controls */}
+        <Box sx={{ display: 'flex', gap: 1.5, alignItems: 'center' }}>
+          {/* View toggle */}
+          <ToggleButtonGroup value={viewMode} exclusive onChange={(_, v) => v && setViewMode(v)} size="small"
+            sx={{ '& .MuiToggleButton-root': { border: `1px solid ${tokens.border.default}`, color: tokens.text.muted, px: 1.25, '&.Mui-selected': { bgcolor: alpha(tokens.gold[400], 0.1), color: tokens.gold[400] } } }}>
+            <ToggleButton value="month"><Tooltip title="Month"><CalendarViewMonthRounded sx={{ fontSize: 17 }} /></Tooltip></ToggleButton>
+            <ToggleButton value="week"><Tooltip title="Week"><CalendarViewWeekRounded sx={{ fontSize: 17 }} /></Tooltip></ToggleButton>
+          </ToggleButtonGroup>
+
+          {/* Google sync */}
+          <Tooltip title="Sync Google Calendar">
+            <Button
+              size="small" variant="outlined"
+              onClick={() => syncGoogle('primary')}
+              disabled={isSyncing}
+              startIcon={isSyncing
+                ? <AgentPulse status="running" size={8} />
+                : <SyncRounded sx={{ fontSize: 15 }} />
+              }
+              sx={{ fontSize: '0.75rem', px: 1.5 }}
+            >
+              {isSyncing ? 'Syncing…' : 'Sync Google'}
+            </Button>
+          </Tooltip>
+
+          {/* New event */}
+          <Button variant="contained" size="small" startIcon={<AddRounded />} onClick={() => openCreate()}>
+            New Event
+          </Button>
+        </Box>
+      </Box>
+
+      {/* Calendar grid */}
+      <Box sx={{ flex: 1, overflow: 'hidden', display: 'flex', flexDirection: 'column' }}>
+        {viewMode === 'month' ? (
+          <MonthGrid
+            viewDate={viewDate}
+            events={events}
+            onDayClick={(day) => openCreate(day)}
+            onEventClick={handleEventClick}
+          />
+        ) : (
+          <WeekGrid
+            viewDate={viewDate}
+            events={events}
+            onSlotClick={(slot) => openCreate(slot)}
+            onEventClick={handleEventClick}
+          />
+        )}
+      </Box>
+
+      {/* Event detail popover */}
+      <Popover
+        open={Boolean(popoverAnchor && popoverEvent)}
+        anchorEl={popoverAnchor}
+        onClose={() => { setPopoverAnchor(null); setPopoverEvent(null) }}
+        anchorOrigin={{ vertical: 'center', horizontal: 'center' }}
+        transformOrigin={{ vertical: 'center', horizontal: 'center' }}
+        PaperProps={{
+          sx: {
+            bgcolor: tokens.bg.raised,
+            border: `1px solid ${tokens.border.default}`,
+            borderRadius: '12px',
+            boxShadow: '0 16px 48px rgba(0,0,0,0.5)',
+            p: 2.5,
+          },
         }}
       >
-        Calendar
-      </Typography>
-      <Typography variant="body2">
-        This module is being built in the next stage. Stay tuned.
-      </Typography>
+        <EventDetail
+          event={popoverEvent}
+          onEdit={openEdit}
+          onDelete={handleDelete}
+        />
+      </Popover>
+
+      {/* Create/Edit drawer */}
+      <WiseDrawer
+        open={drawerOpen}
+        onClose={() => setDrawerOpen(false)}
+        title={editingEvent ? 'Edit Event' : 'New Event'}
+        side={isDesktop ? 'right' : 'bottom'}
+        snapPoints={[0.7, 0.95]}
+      >
+        <EventForm
+          event={editingEvent}
+          initialDate={initialSlot}
+          onSave={handleSave}
+          onCancel={() => setDrawerOpen(false)}
+        />
+      </WiseDrawer>
+
     </Box>
   )
 }
