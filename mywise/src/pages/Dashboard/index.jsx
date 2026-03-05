@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react'
+import { useEffect, useRef, Suspense, lazy } from 'react'
 import { useNavigate } from 'react-router-dom'
 import {
   Box, Grid, Typography, Card, CardContent,
@@ -21,7 +21,12 @@ import { useStaggerAnimation, useCountAnimation, gsap } from '@/lib/gsap'
 import { SpringProgress, SpringCounter, AgentPulse, SpringCard } from '@/components/common/SpringAnimations'
 import { WiseTooltip } from '@/components/common/WiseTooltip'
 import AnimatedList from '@/components/common/AnimatedList'
-import LifeBalanceOrb from '@/components/three/LifeBalanceOrb'
+
+const LifeBalanceOrb = lazy(() =>
+  import('@/components/three/LifeBalanceOrb').catch(() => ({
+    default: () => null,
+  }))
+)
 
 const ACTIVITY_DATA = [
   { day: 'Mon', tasks: 3,  focus: 4.5 },
@@ -319,7 +324,9 @@ export default function Dashboard() {
         <Grid item xs={12} md={4} data-stagger>
           <SectionCard title="Life Balance">
             <Box sx={{ px: 2, pt: 1, pb: 2 }}>
-              <LifeBalanceOrb data={LIFE_BALANCE} height={220} />
+              <Suspense fallback={<Box sx={{ height: 220, display: 'flex', alignItems: 'center', justifyContent: 'center' }}><Typography variant="caption" sx={{ color: tokens.text.muted }}>Loading 3D...</Typography></Box>}>
+                <LifeBalanceOrb data={LIFE_BALANCE} height={220} />
+              </Suspense>
               <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 0.75, mt: 1 }}>
                 {LIFE_BALANCE.map((item, i) => (
                   <WiseTooltip key={item.area} content={`${item.area}: ${item.value}%`}>

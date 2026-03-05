@@ -5,7 +5,8 @@ import { motion, AnimatePresence } from 'framer-motion'
 import Sidebar from './Sidebar'
 import Header from './Header'
 import ToastContainer from '../common/ToastContainer'
-import CommandPalette from '../common/CommandPalette'import { useUIStore } from '@/store/ui'
+import CommandPalette from '../common/CommandPalette'
+import { useUIStore } from '@/store/ui'
 
 const PAGE_TITLES = {
   '/':             'Dashboard',

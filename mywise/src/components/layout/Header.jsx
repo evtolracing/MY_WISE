@@ -110,10 +110,9 @@ export default function Header() {
           </Typography>
           <Box
             sx={{
-              display: 'flex',
+              display: { xs: 'none', md: 'flex' },
               alignItems: 'center',
               gap: 0.25,
-              display: { xs: 'none', md: 'flex' },
             }}
           >
             <Chip
@@ -136,7 +135,7 @@ export default function Header() {
           <Tooltip title="WISE is online" placement="bottom">
             <Box
               sx={{
-                display: 'flex',
+                display: { xs: 'none', md: 'flex' },
                 alignItems: 'center',
                 gap: 0.75,
                 px: 1.25,
@@ -145,7 +144,6 @@ export default function Header() {
                 border: `1px solid ${alpha(tokens.sage[400], 0.3)}`,
                 background: alpha(tokens.sage[400], 0.06),
                 mr: 0.5,
-                display: { xs: 'none', md: 'flex' },
               }}
             >
               <motion.div

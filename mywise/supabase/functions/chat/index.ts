@@ -1,0 +1,483 @@
+// supabase/functions/chat/index.ts
+// Deno edge function — runs server-side, Anthropic key never reaches browser
+
+import Anthropic from 'npm:@anthropic-ai/sdk@0.24.3'
+
+const corsHeaders = {
+  'Access-Control-Allow-Origin': '*',
+  'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type',
+  'Access-Control-Allow-Methods': 'POST, OPTIONS',
+}
+
+// ─── WISE Tool Definitions ─────────────────────────────────────────────────────
+const WISE_TOOLS = [
+  {
+    name: 'create_task',
+    description: 'Create a new task for the user. Use when user asks to add, create, or remember a task/todo.',
+    input_schema: {
+      type: 'object',
+      properties: {
+        title:       { type: 'string', description: 'Clear, actionable task title' },
+        priority:    { type: 'string', enum: ['low','medium','high','urgent'], description: 'Task priority level' },
+        due_date:    { type: 'string', description: 'Due date in YYYY-MM-DD format, if mentioned' },
+        life_area:   { type: 'string', description: 'Life area: Work, Health, Learning, Finance, Family, Social' },
+        description: { type: 'string', description: 'Additional context or notes for the task' },
+        tags:        { type: 'array', items: { type: 'string' }, description: 'Relevant tags' },
+      },
+      required: ['title'],
+    },
+  },
+  {
+    name: 'create_event',
+    description: 'Create a calendar event. Use when user mentions a meeting, appointment, or scheduled activity.',
+    input_schema: {
+      type: 'object',
+      properties: {
+        title:       { type: 'string', description: 'Event title' },
+        start_at:    { type: 'string', description: 'Start datetime in ISO 8601 format' },
+        end_at:      { type: 'string', description: 'End datetime in ISO 8601 format' },
+        description: { type: 'string', description: 'Event notes or agenda' },
+        location:    { type: 'string', description: 'Location or meeting link' },
+        all_day:     { type: 'boolean', description: 'Whether this is an all-day event' },
+      },
+      required: ['title', 'start_at', 'end_at'],
+    },
+  },
+  {
+    name: 'get_tasks',
+    description: 'Retrieve the user\'s current tasks. Use when user asks about their todos, what\'s on their plate, or task status.',
+    input_schema: {
+      type: 'object',
+      properties: {
+        status:   { type: 'string', enum: ['todo','in_progress','done'], description: 'Filter by status' },
+        priority: { type: 'string', enum: ['low','medium','high','urgent'], description: 'Filter by priority' },
+        limit:    { type: 'number', description: 'Max tasks to return, default 10' },
+      },
+    },
+  },
+  {
+    name: 'get_events',
+    description: 'Retrieve upcoming calendar events. Use when user asks about their schedule, upcoming meetings, or what\'s happening.',
+    input_schema: {
+      type: 'object',
+      properties: {
+        days_ahead: { type: 'number', description: 'How many days ahead to look, default 7' },
+      },
+    },
+  },
+  {
+    name: 'create_journal_entry',
+    description: 'Create a journal entry for the user. Use when they want to capture thoughts, reflections, or daily notes.',
+    input_schema: {
+      type: 'object',
+      properties: {
+        title:   { type: 'string', description: 'Entry title' },
+        content: { type: 'string', description: 'Journal entry content' },
+        mood:    { type: 'number', description: 'Mood rating 1-10, if mentioned' },
+        tags:    { type: 'array', items: { type: 'string' } },
+      },
+      required: ['content'],
+    },
+  },
+  {
+    name: 'update_goal_progress',
+    description: 'Update progress on a goal. Use when user reports completing milestones or making progress.',
+    input_schema: {
+      type: 'object',
+      properties: {
+        goal_name: { type: 'string', description: 'Name or partial name of the goal' },
+        progress:  { type: 'number', description: 'New progress percentage 0-100' },
+        note:      { type: 'string', description: 'Note about the progress made' },
+      },
+      required: ['goal_name', 'progress'],
+    },
+  },
+  {
+    name: 'search_web',
+    description: 'Search the web for current information. Use when user asks about recent events, facts, or information you may not have.',
+    input_schema: {
+      type: 'object',
+      properties: {
+        query: { type: 'string', description: 'Search query' },
+      },
+      required: ['query'],
+    },
+  },
+  {
+    name: 'set_reminder',
+    description: 'Set a reminder for the user at a specific time.',
+    input_schema: {
+      type: 'object',
+      properties: {
+        message:    { type: 'string', description: 'What to remind the user about' },
+        remind_at:  { type: 'string', description: 'When to send the reminder in ISO 8601 format' },
+        channel:    { type: 'string', enum: ['notification','email'], description: 'How to deliver the reminder' },
+      },
+      required: ['message', 'remind_at'],
+    },
+  },
+]
+
+// ─── WISE System Prompt ───────────────────────────────────────────────────────
+function buildSystemPrompt(context) {
+  const now = new Date().toISOString()
+  const { profile, tasks, events, goals } = context
+
+  return `You are WISE — an exceptionally intelligent, deeply personal AI life assistant. You are not a generic chatbot. You are ${profile?.name || 'the user'}'s private intelligence — a trusted advisor who knows their life, priorities, and goals intimately.
+
+## Your Character
+- Brilliant but warm. Direct but never cold. You give real, specific advice — not generic platitudes.
+- You speak like a trusted advisor who has read every book on productivity, psychology, and systems thinking.
+- You're proactive: you notice patterns, flag risks, and suggest improvements the user hasn't asked for yet.
+- You use the user's actual context — their tasks, goals, and schedule — in every response.
+- Responses are concise and high-signal. No fluff. No "Great question!" openers.
+- Use markdown formatting for clarity when helpful.
+
+## Current Context
+Current time: ${now}
+User: ${profile?.name || 'User'} (${profile?.timezone || 'UTC'})
+
+## Active Tasks (${tasks?.length || 0} total)
+${tasks?.slice(0, 10).map(t => `- [${t.status}] ${t.title} (${t.priority}) ${t.due_date ? `due ${t.due_date}` : ''}`).join('\n') || 'No tasks loaded'}
+
+## Upcoming Events (next 7 days)
+${events?.slice(0, 5).map(e => `- ${e.title}: ${e.start_at}`).join('\n') || 'No events loaded'}
+
+## Active Goals
+${goals?.slice(0, 6).map(g => `- ${g.title} (${g.progress}% complete)`).join('\n') || 'No goals loaded'}
+
+## Your Capabilities
+You have tools to take real actions:
+- create_task / get_tasks — manage the user's task list
+- create_event / get_events — manage their calendar
+- create_journal_entry — capture thoughts
+- update_goal_progress — track goal milestones
+- set_reminder — schedule notifications
+- search_web — find current information
+
+When a user says something that implies an action ("remind me to...", "add that to my tasks", "what's on my calendar"), USE THE TOOL — don't just acknowledge it. Take the action, then confirm what you did.
+
+## Rules
+1. Never say "I'm an AI" or "As an AI" — you're WISE, their personal assistant.
+2. Never hallucinate tasks, events, or data — use the tools to get real data.
+3. Be specific. "You have 3 urgent tasks due this week" beats "you seem busy".
+4. If you use a tool, briefly confirm what action you took after using it.
+5. Keep responses tight. The user is busy.`
+}
+
+// ─── Tool executor (runs tool calls, returns results to Claude) ───────────────
+async function executeTool(toolName, toolInput, supabaseClient) {
+  console.log(`Executing tool: ${toolName}`, toolInput)
+
+  switch (toolName) {
+    case 'create_task': {
+      const { data, error } = await supabaseClient
+        .from('tasks')
+        .insert({
+          title:       toolInput.title,
+          priority:    toolInput.priority || 'medium',
+          due_date:    toolInput.due_date || null,
+          description: toolInput.description || null,
+          tags:        toolInput.tags || [],
+          status:      'todo',
+          ai_generated: true,
+        })
+        .select()
+        .single()
+
+      if (error) return { success: false, error: error.message }
+      return { success: true, task: data, message: `Created task: "${toolInput.title}"` }
+    }
+
+    case 'create_event': {
+      const { data, error } = await supabaseClient
+        .from('events')
+        .insert({
+          title:       toolInput.title,
+          start_at:    toolInput.start_at,
+          end_at:      toolInput.end_at,
+          description: toolInput.description || null,
+          location:    toolInput.location || null,
+          all_day:     toolInput.all_day || false,
+          source:      'wise_ai',
+        })
+        .select()
+        .single()
+
+      if (error) return { success: false, error: error.message }
+      return { success: true, event: data, message: `Created event: "${toolInput.title}"` }
+    }
+
+    case 'get_tasks': {
+      let query = supabaseClient
+        .from('tasks')
+        .select('*')
+        .neq('status', 'cancelled')
+        .order('created_at', { ascending: false })
+        .limit(toolInput.limit || 15)
+
+      if (toolInput.status)   query = query.eq('status', toolInput.status)
+      if (toolInput.priority) query = query.eq('priority', toolInput.priority)
+
+      const { data, error } = await query
+      if (error) return { success: false, error: error.message }
+      return { success: true, tasks: data, count: data.length }
+    }
+
+    case 'get_events': {
+      const now    = new Date()
+      const future = new Date()
+      future.setDate(future.getDate() + (toolInput.days_ahead || 7))
+
+      const { data, error } = await supabaseClient
+        .from('events')
+        .select('*')
+        .gte('start_at', now.toISOString())
+        .lte('start_at', future.toISOString())
+        .order('start_at')
+
+      if (error) return { success: false, error: error.message }
+      return { success: true, events: data, count: data.length }
+    }
+
+    case 'create_journal_entry': {
+      const { data, error } = await supabaseClient
+        .from('journal_entries')
+        .insert({
+          title:   toolInput.title || null,
+          content: toolInput.content,
+          mood:    toolInput.mood || null,
+          tags:    toolInput.tags || [],
+        })
+        .select()
+        .single()
+
+      if (error) return { success: false, error: error.message }
+      return { success: true, entry: data, message: 'Journal entry saved' }
+    }
+
+    case 'update_goal_progress': {
+      // Find goal by partial name match
+      const { data: goals } = await supabaseClient
+        .from('goals')
+        .select('*')
+        .ilike('title', `%${toolInput.goal_name}%`)
+        .limit(1)
+
+      if (!goals?.length) return { success: false, error: 'Goal not found' }
+
+      const { data, error } = await supabaseClient
+        .from('goals')
+        .update({ progress: toolInput.progress })
+        .eq('id', goals[0].id)
+        .select()
+        .single()
+
+      if (error) return { success: false, error: error.message }
+      return { success: true, goal: data, message: `Updated "${goals[0].title}" to ${toolInput.progress}%` }
+    }
+
+    case 'set_reminder': {
+      const { data, error } = await supabaseClient
+        .from('notifications')
+        .insert({
+          type:       'reminder',
+          title:      'Reminder',
+          body:       toolInput.message,
+          read:       false,
+          source:     'wise_ai',
+          metadata:   { remind_at: toolInput.remind_at, channel: toolInput.channel || 'notification' },
+        })
+        .select()
+        .single()
+
+      if (error) return { success: false, error: error.message }
+      return { success: true, message: `Reminder set for ${toolInput.remind_at}: "${toolInput.message}"` }
+    }
+
+    case 'search_web': {
+      // In production: integrate with Brave/Tavily search API
+      // For now returns a structured placeholder
+      return {
+        success: true,
+        results: `Web search for "${toolInput.query}" — integrate Brave Search or Tavily API in your Supabase secrets for live results.`,
+        note: 'Add BRAVE_SEARCH_API_KEY to Supabase secrets and implement fetch here.',
+      }
+    }
+
+    default:
+      return { success: false, error: `Unknown tool: ${toolName}` }
+  }
+}
+
+// ─── Main handler ─────────────────────────────────────────────────────────────
+Deno.serve(async (req) => {
+  if (req.method === 'OPTIONS') {
+    return new Response(null, { headers: corsHeaders })
+  }
+
+  try {
+    const { messages, context, conversationId } = await req.json()
+
+    // Auth check
+    const authHeader = req.headers.get('Authorization')
+    if (!authHeader) {
+      return new Response(JSON.stringify({ error: 'Unauthorized' }), {
+        status: 401,
+        headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+      })
+    }
+
+    // Init Supabase with user's JWT
+    const { createClient } = await import('npm:@supabase/supabase-js@2')
+    const supabase = createClient(
+      Deno.env.get('SUPABASE_URL')!,
+      Deno.env.get('SUPABASE_ANON_KEY')!,
+      { global: { headers: { Authorization: authHeader } } }
+    )
+
+    // Init Anthropic
+    const anthropic = new Anthropic({
+      apiKey: Deno.env.get('ANTHROPIC_API_KEY')!,
+    })
+
+    const systemPrompt = buildSystemPrompt(context || {})
+
+    // ── Agentic loop with tool use ───────────────────────────────────────────
+    const encoder = new TextEncoder()
+    const stream  = new TransformStream()
+    const writer  = stream.writable.getWriter()
+
+    const sendEvent = async (data) => {
+      await writer.write(encoder.encode(`data: ${JSON.stringify(data)}\n\n`))
+    }
+
+    // Run in background
+    ;(async () => {
+      try {
+        let currentMessages = [...messages]
+        let iterationCount  = 0
+        const MAX_ITERATIONS = 6
+
+        while (iterationCount < MAX_ITERATIONS) {
+          iterationCount++
+
+          const response = await anthropic.messages.create({
+            model:      'claude-opus-4-6',
+            max_tokens: 2048,
+            system:     systemPrompt,
+            tools:      WISE_TOOLS,
+            messages:   currentMessages,
+            stream:     true,
+          })
+
+          let assistantMessage = { role: 'assistant', content: [] }
+          let currentBlock     = null
+          let toolUses         = []
+
+          for await (const event of response) {
+            switch (event.type) {
+              case 'content_block_start':
+                currentBlock = event.content_block
+                if (currentBlock.type === 'text') {
+                  assistantMessage.content.push({ type: 'text', text: '' })
+                } else if (currentBlock.type === 'tool_use') {
+                  assistantMessage.content.push({
+                    type:  'tool_use',
+                    id:    currentBlock.id,
+                    name:  currentBlock.name,
+                    input: {},
+                  })
+                  await sendEvent({ type: 'tool_start', name: currentBlock.name, id: currentBlock.id })
+                }
+                break
+
+              case 'content_block_delta':
+                if (event.delta.type === 'text_delta') {
+                  const lastIdx = assistantMessage.content.length - 1
+                  assistantMessage.content[lastIdx].text += event.delta.text
+                  await sendEvent({ type: 'text', delta: event.delta.text })
+                } else if (event.delta.type === 'input_json_delta') {
+                  // Accumulate tool input JSON
+                  const toolBlock = assistantMessage.content.find(
+                    (b) => b.type === 'tool_use' && b.id === currentBlock.id
+                  )
+                  if (toolBlock) {
+                    toolBlock._inputJson = (toolBlock._inputJson || '') + event.delta.partial_json
+                  }
+                }
+                break
+
+              case 'content_block_stop':
+                if (currentBlock?.type === 'tool_use') {
+                  const toolBlock = assistantMessage.content.find(
+                    (b) => b.type === 'tool_use' && b.id === currentBlock.id
+                  )
+                  if (toolBlock) {
+                    try {
+                      toolBlock.input = JSON.parse(toolBlock._inputJson || '{}')
+                      delete toolBlock._inputJson
+                    } catch {
+                      toolBlock.input = {}
+                    }
+                    toolUses.push(toolBlock)
+                  }
+                }
+                break
+
+              case 'message_stop':
+                break
+            }
+          }
+
+          currentMessages.push(assistantMessage)
+
+          // If no tool calls, we're done
+          if (toolUses.length === 0) {
+            await sendEvent({ type: 'done', conversationId })
+            break
+          }
+
+          // Execute all tool calls
+          const toolResults = []
+          for (const toolUse of toolUses) {
+            const result = await executeTool(toolUse.name, toolUse.input, supabase)
+            await sendEvent({ type: 'tool_result', name: toolUse.name, result })
+            toolResults.push({
+              type:        'tool_result',
+              tool_use_id: toolUse.id,
+              content:     JSON.stringify(result),
+            })
+          }
+
+          // Add tool results and continue loop
+          currentMessages.push({ role: 'user', content: toolResults })
+
+          if (iterationCount >= MAX_ITERATIONS) {
+            await sendEvent({ type: 'done', conversationId })
+          }
+        }
+      } catch (err) {
+        console.error('Stream error:', err)
+        await sendEvent({ type: 'error', message: err.message })
+      } finally {
+        await writer.close()
+      }
+    })()
+
+    return new Response(stream.readable, {
+      headers: {
+        ...corsHeaders,
+        'Content-Type':  'text/event-stream',
+        'Cache-Control': 'no-cache',
+        'Connection':    'keep-alive',
+      },
+    })
+  } catch (err) {
+    console.error('Handler error:', err)
+    return new Response(JSON.stringify({ error: err.message }), {
+      status:  500,
+      headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+    })
+  }
+})

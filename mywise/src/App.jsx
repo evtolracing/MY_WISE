@@ -3,13 +3,18 @@ import { ThemeProvider, CssBaseline } from '@mui/material'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { ReactQueryDevtools } from '@tanstack/react-query-devtools'
 import { Provider as JotaiProvider } from 'jotai'
-import { useEffect } from 'react'
+import { useEffect, Suspense, lazy, Component } from 'react'
 import { theme } from '@/theme'
 import { router } from '@/router'
 import { useAuthStore } from '@/store/auth'
 import { supabase } from '@/lib/supabase'
 import { WiseToaster } from '@/components/common/WiseToaster'
-import ParticleBackground from '@/components/three/ParticleBackground'
+
+const ParticleBackground = lazy(() =>
+  import('@/components/three/ParticleBackground').catch(() => ({
+    default: () => null,
+  }))
+)
 
 const queryClient = new QueryClient({
   defaultOptions: {
@@ -51,7 +56,9 @@ export default function App() {
         <ThemeProvider theme={theme}>
           <CssBaseline />
           <AuthProvider>
-            <ParticleBackground />
+            <Suspense fallback={null}>
+              <ParticleBackground />
+            </Suspense>
             <RouterProvider router={router} />
             <WiseToaster />
           </AuthProvider>

@@ -13,6 +13,14 @@ export default defineConfig({
     port: 3000,
     open: true,
   },
+  optimizeDeps: {
+    include: [
+      'three',
+      '@react-three/fiber',
+      '@react-three/drei',
+      '@react-spring/web',
+    ],
+  },
   build: {
     outDir: 'dist',
     sourcemap: true,

@@ -6,7 +6,7 @@ import {
 } from '@mui/material'
 import {
   EmailRounded, LockRounded, VisibilityRounded,
-  VisibilityOffRounded, LightbulbRounded, GoogleRounded,
+  VisibilityOffRounded, LightbulbRounded, Google,
 } from '@mui/icons-material'
 import { motion } from 'framer-motion'
 import { useAuthStore } from '@/store/auth'
@@ -128,7 +128,7 @@ export default function LoginPage() {
             <Button
               fullWidth
               variant="outlined"
-              startIcon={<GoogleRounded />}
+              startIcon={<Google />}
               onClick={handleGoogle}
               disabled={loading}
               sx={{
