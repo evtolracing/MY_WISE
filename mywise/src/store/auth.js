@@ -27,14 +27,13 @@ export const useAuthStore = create((set, get) => ({
   initialize: async () => {
     try {
       const { data: { session } } = await auth.getSession()
-      set({ session, user: session?.user ?? null })
+      set({ session, user: session?.user ?? null, loading: false, initialized: true })
 
       if (session?.user) {
         await get().loadProfile(session.user.id)
       }
     } catch (err) {
       console.error('Auth init error:', err)
-    } finally {
       set({ loading: false, initialized: true })
     }
   },
@@ -50,12 +49,18 @@ export const useAuthStore = create((set, get) => ({
 
   signInWithEmail: async (email, password) => {
     set({ loading: true })
-    const { data, error } = await auth.signInWithEmail(email, password)
-    if (error) {
+    try {
+      const { data, error } = await auth.signInWithEmail(email, password)
+      if (error) {
+        set({ loading: false })
+        throw error
+      }
       set({ loading: false })
-      throw error
+      return data
+    } catch (err) {
+      set({ loading: false })
+      throw err
     }
-    return data
   },
 
   signOut: async () => {

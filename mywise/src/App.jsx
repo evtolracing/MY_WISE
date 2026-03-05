@@ -59,7 +59,7 @@ export default function App() {
             <Suspense fallback={null}>
               <ParticleBackground />
             </Suspense>
-            <RouterProvider router={router} />
+            <RouterProvider router={router} future={{ v7_startTransition: true }} />
             <WiseToaster />
           </AuthProvider>
         </ThemeProvider>

@@ -1,1 +1,356 @@
-export { default } from './TasksPage'
+import { useState, useCallback } from 'react'
+import { useAtom } from 'jotai'
+import {
+  Box, Typography, Button, ToggleButton, ToggleButtonGroup,
+  TextField, InputAdornment, Chip, alpha, IconButton, Skeleton,
+} from '@mui/material'
+import {
+  SearchRounded, AddRounded, ViewListRounded, ViewKanbanRounded,
+  CalendarTodayRounded, CheckCircleOutlineRounded,
+  RadioButtonUncheckedRounded, FilterListRounded,
+} from '@mui/icons-material'
+import { format, isPast, isToday } from 'date-fns'
+import { motion } from 'framer-motion'
+import { tokens } from '@/theme'
+import {
+  taskViewModeAtom, taskFiltersAtom, activeFilterCountAtom,
+  selectedTaskAtom, taskDrawerOpenAtom,
+} from '@/store/atoms'
+import { useTasks } from '@/hooks/useTasks'
+import KanbanBoard from '@/components/tasks/KanbanBoard'
+import TaskForm from '@/components/tasks/TaskForm'
+import TaskDetail from '@/components/tasks/TaskDetail'
+import { WiseDrawer } from '@/components/common/WiseDrawer'
+import AnimatedList from '@/components/common/AnimatedList'
+import { VirtualList } from '@/components/common/VirtualList'
+import { SpringProgress } from '@/components/common/SpringAnimations'
+import { WiseTooltip } from '@/components/common/WiseTooltip'
+import { useStaggerAnimation } from '@/lib/gsap'
+
+const PRIORITY_COLORS = {
+  urgent: tokens.status.error,
+  high:   '#FF8C42',
+  medium: tokens.status.warning,
+  low:    tokens.text.muted,
+}
+
+// ─── Single task row ──────────────────────────────────────────────────────────
+function TaskRow({ task, onSelect, onToggle }) {
+  const isOverdue  = task.due_date && isPast(new Date(task.due_date)) && task.status !== 'done'
+  const isDueToday = task.due_date && isToday(new Date(task.due_date))
+  const dotColor   = PRIORITY_COLORS[task.priority] ?? tokens.text.muted
+  const subtaskCount = task.subtasks?.length ?? 0
+  const doneSubtasks = task.subtasks?.filter((s) => s.status === 'done').length ?? 0
+
+  return (
+    <Box sx={{
+      display: 'flex', alignItems: 'center', gap: 1.5,
+      px: 2.5, py: 1.4,
+      borderBottom: `1px solid ${tokens.border.subtle}`,
+      transition: 'background 0.1s',
+      '&:hover': { background: alpha(tokens.gold[400], 0.025) },
+      '&:last-child': { borderBottom: 'none' },
+    }}>
+      {/* Complete toggle */}
+      <Box
+        onClick={(e) => { e.stopPropagation(); onToggle({ id: task.id, currentStatus: task.status }) }}
+        sx={{ flexShrink: 0, cursor: 'pointer', color: tokens.text.muted, '&:hover': { color: tokens.gold[400] }, display: 'flex' }}
+      >
+        {task.status === 'done'
+          ? <CheckCircleOutlineRounded sx={{ fontSize: 17, color: tokens.status.success }} />
+          : <RadioButtonUncheckedRounded sx={{ fontSize: 17 }} />
+        }
+      </Box>
+
+      {/* Priority dot */}
+      <Box sx={{ width: 6, height: 6, borderRadius: '50%', bgcolor: dotColor, flexShrink: 0 }} />
+
+      {/* Title + subtask bar */}
+      <Box sx={{ flex: 1, overflow: 'hidden', cursor: 'pointer' }} onClick={() => onSelect(task)}>
+        <Typography sx={{
+          fontSize: '0.875rem',
+          color: task.status === 'done' ? tokens.text.muted : tokens.text.primary,
+          textDecoration: task.status === 'done' ? 'line-through' : 'none',
+          overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap',
+        }}>
+          {task.title}
+        </Typography>
+        {subtaskCount > 0 && (
+          <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.75, mt: 0.3 }}>
+            <Box sx={{ flex: 1, maxWidth: 80, height: 2, borderRadius: 1, bgcolor: tokens.border.subtle, overflow: 'hidden' }}>
+              <Box sx={{ height: '100%', width: `${(doneSubtasks / subtaskCount) * 100}%`, bgcolor: tokens.sage[400], borderRadius: 1 }} />
+            </Box>
+            <Typography sx={{ fontSize: '0.68rem', color: tokens.text.muted }}>{doneSubtasks}/{subtaskCount}</Typography>
+          </Box>
+        )}
+      </Box>
+
+      {/* Tags */}
+      <Box sx={{ display: { xs: 'none', sm: 'flex' }, gap: 0.5 }}>
+        {task.tags?.slice(0, 2).map((tag) => (
+          <Chip key={tag} label={tag} size="small" sx={{ height: 18, fontSize: '0.62rem', opacity: 0.6 }} />
+        ))}
+      </Box>
+
+      {/* Life area */}
+      {task.life_areas && (
+        <Chip label={task.life_areas.name} size="small"
+          sx={{ height: 20, fontSize: '0.68rem', flexShrink: 0, display: { xs: 'none', md: 'flex' } }} />
+      )}
+
+      {/* Due date */}
+      {task.due_date && (
+        <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.5, flexShrink: 0, minWidth: 68 }}>
+          <CalendarTodayRounded sx={{
+            fontSize: 11,
+            color: isOverdue ? tokens.status.error : isDueToday ? tokens.status.warning : tokens.text.muted,
+          }} />
+          <Typography sx={{
+            fontSize: '0.72rem', fontWeight: isOverdue || isDueToday ? 600 : 400,
+            color: isOverdue ? tokens.status.error : isDueToday ? tokens.status.warning : tokens.text.muted,
+          }}>
+            {isDueToday ? 'Today' : format(new Date(task.due_date), 'MMM d')}
+          </Typography>
+        </Box>
+      )}
+    </Box>
+  )
+}
+
+// ─── Loading skeleton ─────────────────────────────────────────────────────────
+function TaskSkeleton() {
+  return (
+    <Box sx={{ px: 2.5, py: 1.4, borderBottom: `1px solid ${tokens.border.subtle}` }}>
+      <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.5 }}>
+        <Skeleton variant="circular" width={17} height={17} />
+        <Skeleton variant="circular" width={6} height={6} />
+        <Skeleton variant="text" sx={{ flex: 1 }} height={20} />
+        <Skeleton variant="rounded" width={60} height={18} />
+        <Skeleton variant="rounded" width={48} height={16} />
+      </Box>
+    </Box>
+  )
+}
+
+// ─── Main Tasks page ──────────────────────────────────────────────────────────
+export default function TasksPage() {
+  const [viewMode, setViewMode]       = useAtom(taskViewModeAtom)
+  const [filters, setFilters]         = useAtom(taskFiltersAtom)
+  const [filterCount]                 = useAtom(activeFilterCountAtom)
+  const [selectedTask, setSelectedTask] = useAtom(selectedTaskAtom)
+  const [drawerOpen, setDrawerOpen]   = useAtom(taskDrawerOpenAtom)
+  const [drawerMode, setDrawerMode]   = useState('detail') // 'detail' | 'create' | 'edit'
+  const [creating, setCreating]       = useState(false)
+  const containerRef                  = useStaggerAnimation()
+
+  const { tasks, isLoading, createTask, updateTask, toggleTask, moveTask, deleteTask } = useTasks(filters)
+
+  const stats = {
+    total:  tasks.length,
+    done:   tasks.filter((t) => t.status === 'done').length,
+    urgent: tasks.filter((t) => t.priority === 'urgent' && t.status !== 'done').length,
+    overdue: tasks.filter((t) => t.due_date && isPast(new Date(t.due_date)) && t.status !== 'done').length,
+  }
+
+  const completionPct = stats.total > 0 ? Math.round((stats.done / stats.total) * 100) : 0
+
+  const openCreate = () => { setDrawerMode('create'); setDrawerOpen(true) }
+
+  const openDetail = useCallback((task) => {
+    setSelectedTask(task)
+    setDrawerMode('detail')
+    setDrawerOpen(true)
+  }, [])
+
+  const openEdit = useCallback((task) => {
+    setSelectedTask(task)
+    setDrawerMode('edit')
+    setDrawerOpen(true)
+  }, [])
+
+  const handleCreate = (data) => {
+    createTask(data)
+    setDrawerOpen(false)
+  }
+
+  const handleUpdate = (data) => {
+    updateTask({ id: selectedTask.id, ...data })
+    setDrawerOpen(false)
+  }
+
+  const isDesktop = typeof window !== 'undefined' && window.innerWidth > 768
+
+  return (
+    <Box ref={containerRef} sx={{ p: 3, maxWidth: 1200, mx: 'auto' }}>
+
+      {/* Header */}
+      <Box sx={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', mb: 3, flexWrap: 'wrap', gap: 2 }}>
+        <Box>
+          <Typography sx={{ fontFamily: '"Instrument Serif", serif', fontSize: '2rem', color: tokens.text.primary, lineHeight: 1.1 }}>
+            Tasks
+          </Typography>
+          <Box sx={{ display: 'flex', gap: 2, mt: 0.75, flexWrap: 'wrap' }}>
+            <Typography sx={{ fontSize: '0.82rem', color: tokens.text.muted }}>{stats.total} total</Typography>
+            <Typography sx={{ fontSize: '0.82rem', color: tokens.status.success, fontWeight: 500 }}>{stats.done} done</Typography>
+            {stats.urgent > 0 && (
+              <Typography sx={{ fontSize: '0.82rem', color: tokens.status.error, fontWeight: 600 }}>{stats.urgent} urgent</Typography>
+            )}
+            {stats.overdue > 0 && (
+              <Typography sx={{ fontSize: '0.82rem', color: tokens.status.error, fontWeight: 600 }}>{stats.overdue} overdue</Typography>
+            )}
+          </Box>
+        </Box>
+
+        <Box sx={{ display: 'flex', gap: 1.5, alignItems: 'center' }}>
+          <ToggleButtonGroup value={viewMode} exclusive onChange={(_, v) => v && setViewMode(v)} size="small"
+            sx={{ '& .MuiToggleButton-root': { border: `1px solid ${tokens.border.default}`, color: tokens.text.muted, px: 1.5, '&.Mui-selected': { bgcolor: alpha(tokens.gold[400], 0.1), color: tokens.gold[400] } } }}>
+            <ToggleButton value="list"><WiseTooltip content="List view"><ViewListRounded sx={{ fontSize: 18 }} /></WiseTooltip></ToggleButton>
+            <ToggleButton value="kanban"><WiseTooltip content="Kanban view"><ViewKanbanRounded sx={{ fontSize: 18 }} /></WiseTooltip></ToggleButton>
+          </ToggleButtonGroup>
+
+          <Button variant="contained" startIcon={<AddRounded />} size="small" onClick={openCreate}>
+            New Task
+          </Button>
+        </Box>
+      </Box>
+
+      {/* Progress bar */}
+      {stats.total > 0 && (
+        <Box sx={{ mb: 3 }}>
+          <Box sx={{ display: 'flex', justifyContent: 'space-between', mb: 0.75 }}>
+            <Typography variant="caption">Overall completion</Typography>
+            <Typography variant="caption" sx={{ color: tokens.gold[400], fontWeight: 600 }}>{completionPct}%</Typography>
+          </Box>
+          <SpringProgress value={completionPct} height={5} />
+        </Box>
+      )}
+
+      {/* Filter bar */}
+      <Box sx={{ display: 'flex', gap: 1.5, mb: 2.5, flexWrap: 'wrap', alignItems: 'center' }}>
+        <TextField
+          placeholder="Search tasks…" size="small" value={filters.search}
+          onChange={(e) => setFilters((f) => ({ ...f, search: e.target.value }))}
+          sx={{ minWidth: 220 }}
+          InputProps={{ startAdornment: <InputAdornment position="start"><SearchRounded sx={{ fontSize: 16, color: tokens.text.muted }} /></InputAdornment> }}
+        />
+
+        {[
+          { val: 'todo',        label: 'To Do'       },
+          { val: 'in_progress', label: 'In Progress' },
+          { val: 'done',        label: 'Done'        },
+        ].map(({ val, label }) => (
+          <Chip key={val} label={label} size="small"
+            onClick={() => setFilters((f) => ({ ...f, status: f.status === val ? null : val }))}
+            sx={{
+              cursor: 'pointer',
+              bgcolor: filters.status === val ? alpha(tokens.gold[400], 0.15) : tokens.bg.overlay,
+              border: `1px solid ${filters.status === val ? alpha(tokens.gold[400], 0.4) : tokens.border.default}`,
+              color: filters.status === val ? tokens.gold[400] : tokens.text.secondary,
+              fontWeight: filters.status === val ? 600 : 400,
+            }}
+          />
+        ))}
+
+        {['urgent','high','medium','low'].map((p) => (
+          <Chip key={p} label={p}
+            size="small"
+            onClick={() => setFilters((f) => ({ ...f, priority: f.priority === p ? null : p }))}
+            sx={{
+              cursor: 'pointer', display: { xs: 'none', md: 'flex' },
+              bgcolor: filters.priority === p ? alpha(PRIORITY_COLORS[p], 0.15) : tokens.bg.overlay,
+              border: `1px solid ${filters.priority === p ? alpha(PRIORITY_COLORS[p], 0.5) : tokens.border.default}`,
+              color: filters.priority === p ? PRIORITY_COLORS[p] : tokens.text.secondary,
+              fontWeight: filters.priority === p ? 600 : 400,
+            }}
+          />
+        ))}
+
+        {filterCount > 0 && (
+          <Chip label="Clear" size="small"
+            onClick={() => setFilters({ status: null, priority: null, lifeArea: null, search: '' })}
+            sx={{ cursor: 'pointer', color: tokens.status.error, bgcolor: alpha(tokens.status.error, 0.1), border: 'none' }}
+          />
+        )}
+      </Box>
+
+      {/* Task content */}
+      <Box sx={{ borderRadius: '12px', border: `1px solid ${tokens.border.subtle}`, overflow: 'hidden', background: tokens.bg.surface }}>
+        {viewMode === 'list' ? (
+          isLoading ? (
+            Array.from({ length: 6 }).map((_, i) => <TaskSkeleton key={i} />)
+          ) : tasks.length === 0 ? (
+            <Box sx={{ py: 8, textAlign: 'center' }}>
+              <Typography sx={{ color: tokens.text.muted, mb: 2 }}>
+                {filterCount > 0 ? 'No tasks match your filters.' : 'No tasks yet.'}
+              </Typography>
+              {filterCount === 0 && (
+                <Button variant="outlined" startIcon={<AddRounded />} size="small" onClick={openCreate}>
+                  Create your first task
+                </Button>
+              )}
+            </Box>
+          ) : tasks.length > 60 ? (
+            <VirtualList items={tasks} height={600}>
+              {(task) => <TaskRow key={task.id} task={task} onSelect={openDetail} onToggle={toggleTask} />}
+            </VirtualList>
+          ) : (
+            <AnimatedList>
+              {tasks.map((task) => (
+                <TaskRow key={task.id} task={task} onSelect={openDetail} onToggle={toggleTask} />
+              ))}
+            </AnimatedList>
+          )
+        ) : (
+          <Box sx={{ p: 2, height: 600 }}>
+            <KanbanBoard
+              initialTasks={tasks}
+              onTaskMove={(id, status) => moveTask({ id, status })}
+              onAddTask={() => openCreate()}
+            />
+          </Box>
+        )}
+      </Box>
+
+      {/* Drawer — detail / create / edit */}
+      <WiseDrawer
+        open={drawerOpen}
+        onClose={() => setDrawerOpen(false)}
+        title={
+          drawerMode === 'create' ? 'New Task'
+          : drawerMode === 'edit' ? 'Edit Task'
+          : selectedTask?.title
+        }
+        subtitle={
+          drawerMode === 'detail' && selectedTask
+            ? `${selectedTask.life_areas?.name ?? ''} · ${selectedTask.priority} priority`
+            : undefined
+        }
+        side={isDesktop ? 'right' : 'bottom'}
+        snapPoints={[0.6, 0.95]}
+      >
+        {drawerMode === 'detail' && selectedTask && (
+          <TaskDetail
+            taskId={selectedTask.id}
+            onEdit={openEdit}
+            onDelete={() => { deleteTask(selectedTask.id); setDrawerOpen(false) }}
+            onClose={() => setDrawerOpen(false)}
+          />
+        )}
+        {drawerMode === 'create' && (
+          <TaskForm
+            onSave={handleCreate}
+            onCancel={() => setDrawerOpen(false)}
+          />
+        )}
+        {drawerMode === 'edit' && selectedTask && (
+          <TaskForm
+            task={selectedTask}
+            onSave={handleUpdate}
+            onCancel={() => setDrawerOpen(false)}
+          />
+        )}
+      </WiseDrawer>
+
+    </Box>
+  )
+}

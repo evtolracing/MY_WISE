@@ -1,0 +1,289 @@
+import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
+import { supabase } from '@/lib/supabase'
+import { useAuthStore } from '@/store/auth'
+import { toast } from '@/components/common/WiseToaster'
+
+// ─── Query keys ───────────────────────────────────────────────────────────────
+export const taskKeys = {
+  all:     ['tasks'],
+  list:    (filters) => ['tasks', 'list', filters],
+  detail:  (id)      => ['tasks', 'detail', id],
+  subtasks:(id)      => ['tasks', 'subtasks', id],
+}
+
+// ─── Fetch tasks ──────────────────────────────────────────────────────────────
+async function fetchTasks({ status, priority, lifeAreaId, search, parentId = null } = {}) {
+  let query = supabase
+    .from('tasks')
+    .select(`
+      *,
+      life_areas(id, name, color, icon),
+      subtasks:tasks!parent_task_id(id, title, status)
+    `)
+    .is('parent_task_id', parentId)  // top-level tasks only
+    .neq('status', 'cancelled')
+    .order('sort_order', { ascending: true })
+    .order('created_at', { ascending: false })
+
+  if (status)     query = query.eq('status', status)
+  if (priority)   query = query.eq('priority', priority)
+  if (lifeAreaId) query = query.eq('life_area_id', lifeAreaId)
+  if (search)     query = query.ilike('title', `%${search}%`)
+
+  const { data, error } = await query
+  if (error) throw error
+  return data ?? []
+}
+
+// ─── useTasks — main hook ─────────────────────────────────────────────────────
+export function useTasks(filters = {}) {
+  const { user } = useAuthStore()
+  const qc = useQueryClient()
+
+  const query = useQuery({
+    queryKey:  taskKeys.list(filters),
+    queryFn:   () => fetchTasks(filters),
+    enabled:   !!user,
+    staleTime: 30_000,
+  })
+
+  // ── Create task ─────────────────────────────────────────────────────────
+  const createTask = useMutation({
+    mutationFn: async (data) => {
+      const { data: task, error } = await supabase
+        .from('tasks')
+        .insert({
+          title:              data.title,
+          description:        data.description ?? null,
+          status:             data.status ?? 'todo',
+          priority:           data.priority ?? 'medium',
+          due_date:           data.due_date ?? null,
+          scheduled_at:       data.scheduled_at ?? null,
+          life_area_id:       data.life_area_id ?? null,
+          parent_task_id:     data.parent_task_id ?? null,
+          tags:               data.tags ?? [],
+          recurrence:         data.recurrence ?? null,
+          estimated_minutes:  data.estimated_minutes ?? null,
+          ai_generated:       data.ai_generated ?? false,
+        })
+        .select('*, life_areas(id, name, color, icon)')
+        .single()
+
+      if (error) throw error
+      return task
+    },
+    onMutate: async (data) => {
+      await qc.cancelQueries({ queryKey: taskKeys.all })
+      const prev = qc.getQueryData(taskKeys.list(filters))
+      // Optimistic insert
+      qc.setQueryData(taskKeys.list(filters), (old = []) => [
+        { id: `temp-${Date.now()}`, ...data, status: 'todo', created_at: new Date().toISOString() },
+        ...old,
+      ])
+      return { prev }
+    },
+    onError: (err, _, ctx) => {
+      qc.setQueryData(taskKeys.list(filters), ctx?.prev)
+      toast.error(`Failed to create task: ${err.message}`)
+    },
+    onSuccess: (task) => {
+      qc.invalidateQueries({ queryKey: taskKeys.all })
+      toast.success(`Task created`)
+    },
+  })
+
+  // ── Update task ─────────────────────────────────────────────────────────
+  const updateTask = useMutation({
+    mutationFn: async ({ id, ...updates }) => {
+      const { data, error } = await supabase
+        .from('tasks')
+        .update({ ...updates, updated_at: new Date().toISOString() })
+        .eq('id', id)
+        .select('*, life_areas(id, name, color, icon)')
+        .single()
+      if (error) throw error
+      return data
+    },
+    onMutate: async ({ id, ...updates }) => {
+      await qc.cancelQueries({ queryKey: taskKeys.list(filters) })
+      const prev = qc.getQueryData(taskKeys.list(filters))
+      qc.setQueryData(taskKeys.list(filters), (old = []) =>
+        old.map((t) => (t.id === id ? { ...t, ...updates } : t))
+      )
+      return { prev }
+    },
+    onError: (err, _, ctx) => {
+      qc.setQueryData(taskKeys.list(filters), ctx?.prev)
+      toast.error(`Failed to update task`)
+    },
+    onSuccess: () => qc.invalidateQueries({ queryKey: taskKeys.all }),
+  })
+
+  // ── Toggle done ─────────────────────────────────────────────────────────
+  const toggleTask = useMutation({
+    mutationFn: async ({ id, currentStatus }) => {
+      const newStatus = currentStatus === 'done' ? 'todo' : 'done'
+      const { data, error } = await supabase
+        .from('tasks')
+        .update({
+          status:       newStatus,
+          completed_at: newStatus === 'done' ? new Date().toISOString() : null,
+        })
+        .eq('id', id)
+        .select()
+        .single()
+      if (error) throw error
+      return data
+    },
+    onMutate: async ({ id, currentStatus }) => {
+      const prev = qc.getQueryData(taskKeys.list(filters))
+      const newStatus = currentStatus === 'done' ? 'todo' : 'done'
+      qc.setQueryData(taskKeys.list(filters), (old = []) =>
+        old.map((t) => (t.id === id ? { ...t, status: newStatus } : t))
+      )
+      return { prev }
+    },
+    onError: (_, __, ctx) => qc.setQueryData(taskKeys.list(filters), ctx?.prev),
+    onSuccess: (task) => {
+      qc.invalidateQueries({ queryKey: taskKeys.all })
+      if (task.status === 'done') toast.success('Task complete ✓')
+    },
+  })
+
+  // ── Delete task ─────────────────────────────────────────────────────────
+  const deleteTask = useMutation({
+    mutationFn: async (id) => {
+      const { error } = await supabase.from('tasks').delete().eq('id', id)
+      if (error) throw error
+    },
+    onMutate: async (id) => {
+      const prev = qc.getQueryData(taskKeys.list(filters))
+      qc.setQueryData(taskKeys.list(filters), (old = []) => old.filter((t) => t.id !== id))
+      return { prev }
+    },
+    onError: (_, __, ctx) => qc.setQueryData(taskKeys.list(filters), ctx?.prev),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: taskKeys.all })
+      toast.success('Task deleted')
+    },
+  })
+
+  // ── Move task (kanban status change) ────────────────────────────────────
+  const moveTask = useMutation({
+    mutationFn: async ({ id, status }) => {
+      const { error } = await supabase
+        .from('tasks')
+        .update({ status, completed_at: status === 'done' ? new Date().toISOString() : null })
+        .eq('id', id)
+      if (error) throw error
+    },
+    onSuccess: () => qc.invalidateQueries({ queryKey: taskKeys.all }),
+  })
+
+  // ── AI breakdown: ask WISE to break a task into subtasks ─────────────────
+  const breakdownTask = useMutation({
+    mutationFn: async ({ taskId, taskTitle, count = 4 }) => {
+      const { data: { session } } = await supabase.auth.getSession()
+
+      const res = await fetch(
+        `${import.meta.env.VITE_SUPABASE_URL}/functions/v1/chat`,
+        {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization:  `Bearer ${session.access_token}`,
+          },
+          body: JSON.stringify({
+            messages: [{
+              role:    'user',
+              content: `Break this task into ${count} concrete, actionable subtasks. Return ONLY a JSON array of strings, no other text: "${taskTitle}"`,
+            }],
+            context: {},
+          }),
+        }
+      )
+
+      // Collect full SSE stream
+      const reader  = res.body.getReader()
+      const decoder = new TextDecoder()
+      let   full    = ''
+
+      while (true) {
+        const { done, value } = await reader.read()
+        if (done) break
+        const chunk = decoder.decode(value, { stream: true })
+        for (const line of chunk.split('\n')) {
+          if (!line.startsWith('data: ')) continue
+          try {
+            const ev = JSON.parse(line.slice(6))
+            if (ev.type === 'text') full += ev.delta
+          } catch {}
+        }
+      }
+
+      // Parse subtask titles
+      const clean = full.replace(/```json|```/g, '').trim()
+      const titles = JSON.parse(clean)
+
+      // Create subtasks
+      const subtasks = await Promise.all(
+        titles.map((title, i) =>
+          supabase.from('tasks').insert({
+            title,
+            parent_task_id: taskId,
+            status:         'todo',
+            priority:       'medium',
+            sort_order:     i,
+            ai_generated:   true,
+          }).select().single()
+        )
+      )
+
+      return subtasks.map((r) => r.data).filter(Boolean)
+    },
+    onSuccess: (subtasks, { taskId }) => {
+      qc.invalidateQueries({ queryKey: taskKeys.all })
+      toast.wise(`Created ${subtasks.length} subtasks with WISE`)
+    },
+    onError: (err) => toast.error(`AI breakdown failed: ${err.message}`),
+  })
+
+  return {
+    tasks:       query.data ?? [],
+    isLoading:   query.isLoading,
+    isError:     query.isError,
+    error:       query.error,
+    createTask:  createTask.mutate,
+    updateTask:  updateTask.mutate,
+    toggleTask:  toggleTask.mutate,
+    deleteTask:  deleteTask.mutate,
+    moveTask:    moveTask.mutate,
+    breakdownTask: breakdownTask.mutateAsync,
+    isBreakingDown: breakdownTask.isPending,
+  }
+}
+
+// ─── useTask — single task with subtasks ─────────────────────────────────────
+export function useTask(id) {
+  return useQuery({
+    queryKey: taskKeys.detail(id),
+    queryFn:  async () => {
+      const { data, error } = await supabase
+        .from('tasks')
+        .select(`
+          *,
+          life_areas(id, name, color, icon),
+          subtasks:tasks!parent_task_id(
+            id, title, status, priority, due_date, sort_order,
+            created_at
+          ),
+          task_notes(id, content, created_at)
+        `)
+        .eq('id', id)
+        .single()
+      if (error) throw error
+      return data
+    },
+    enabled: !!id,
+  })
+}

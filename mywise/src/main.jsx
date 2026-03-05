@@ -21,9 +21,7 @@ class GlobalErrorBoundary extends React.Component {
 }
 
 ReactDOM.createRoot(document.getElementById('root')).render(
-  <React.StrictMode>
-    <GlobalErrorBoundary>
-      <App />
-    </GlobalErrorBoundary>
-  </React.StrictMode>
+  <GlobalErrorBoundary>
+    <App />
+  </GlobalErrorBoundary>
 )

@@ -17,9 +17,9 @@ export default defineConfig({
     include: [
       'three',
       '@react-three/fiber',
-      '@react-three/drei',
       '@react-spring/web',
     ],
+    exclude: ['@react-three/drei'],
   },
   build: {
     outDir: 'dist',

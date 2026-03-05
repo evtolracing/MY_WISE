@@ -1,0 +1,228 @@
+import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
+import { supabase } from '@/lib/supabase'
+import { useAuthStore } from '@/store/auth'
+import { toast } from '@/components/common/WiseToaster'
+
+export const goalKeys = {
+  all:    ['goals'],
+  list:   (filters) => ['goals', 'list', filters],
+  detail: (id)      => ['goals', 'detail', id],
+}
+
+// ─── useGoals ─────────────────────────────────────────────────────────────────
+export function useGoals(filters = {}) {
+  const { user } = useAuthStore()
+  const qc = useQueryClient()
+
+  const query = useQuery({
+    queryKey: goalKeys.list(filters),
+    queryFn: async () => {
+      let q = supabase
+        .from('goals')
+        .select(`
+          *,
+          life_areas(id, name, color, icon),
+          milestones:goal_milestones(id, title, completed, completed_at, sort_order)
+        `)
+        .order('created_at', { ascending: false })
+
+      if (filters.status) q = q.eq('status', filters.status)
+
+      const { data, error } = await q
+      if (error) throw error
+      return (data ?? []).map((g) => ({
+        ...g,
+        milestones: (g.milestones ?? []).sort((a, b) => a.sort_order - b.sort_order),
+      }))
+    },
+    enabled: !!user,
+    staleTime: 30_000,
+  })
+
+  // ── Create goal ─────────────────────────────────────────────────────────
+  const createGoal = useMutation({
+    mutationFn: async (data) => {
+      const { data: goal, error } = await supabase
+        .from('goals')
+        .insert({
+          title:         data.title,
+          description:   data.description ?? null,
+          life_area_id:  data.life_area_id ?? null,
+          target_date:   data.target_date ?? null,
+          status:        'active',
+          progress:      0,
+          target_value:  data.target_value ?? null,
+          current_value: data.current_value ?? null,
+          unit:          data.unit ?? null,
+        })
+        .select('*, life_areas(id, name, color, icon)')
+        .single()
+      if (error) throw error
+
+      // Create initial milestones if provided
+      if (data.milestones?.length) {
+        await supabase.from('goal_milestones').insert(
+          data.milestones.map((m, i) => ({
+            goal_id:    goal.id,
+            title:      m,
+            sort_order: i,
+          }))
+        )
+      }
+
+      return goal
+    },
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: goalKeys.all })
+      toast.success('Goal created')
+    },
+    onError: (err) => toast.error(`Failed: ${err.message}`),
+  })
+
+  // ── Update goal ─────────────────────────────────────────────────────────
+  const updateGoal = useMutation({
+    mutationFn: async ({ id, ...updates }) => {
+      const { data, error } = await supabase
+        .from('goals')
+        .update({ ...updates, updated_at: new Date().toISOString() })
+        .eq('id', id)
+        .select()
+        .single()
+      if (error) throw error
+      return data
+    },
+    onMutate: async ({ id, ...updates }) => {
+      const prev = qc.getQueryData(goalKeys.list(filters))
+      qc.setQueryData(goalKeys.list(filters), (old = []) =>
+        old.map((g) => (g.id === id ? { ...g, ...updates } : g))
+      )
+      return { prev }
+    },
+    onError: (_, __, ctx) => qc.setQueryData(goalKeys.list(filters), ctx?.prev),
+    onSuccess: () => qc.invalidateQueries({ queryKey: goalKeys.all }),
+  })
+
+  // ── Delete goal ─────────────────────────────────────────────────────────
+  const deleteGoal = useMutation({
+    mutationFn: async (id) => {
+      const { error } = await supabase.from('goals').delete().eq('id', id)
+      if (error) throw error
+    },
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: goalKeys.all })
+      toast.success('Goal deleted')
+    },
+  })
+
+  // ── Toggle milestone ────────────────────────────────────────────────────
+  const toggleMilestone = useMutation({
+    mutationFn: async ({ milestoneId, completed }) => {
+      const { data, error } = await supabase
+        .from('goal_milestones')
+        .update({
+          completed,
+          completed_at: completed ? new Date().toISOString() : null,
+        })
+        .eq('id', milestoneId)
+        .select()
+        .single()
+      if (error) throw error
+      return data
+    },
+    onSuccess: () => qc.invalidateQueries({ queryKey: goalKeys.all }),
+  })
+
+  // ── Add milestone ───────────────────────────────────────────────────────
+  const addMilestone = useMutation({
+    mutationFn: async ({ goalId, title }) => {
+      // Get current max sort_order
+      const { data: existing } = await supabase
+        .from('goal_milestones')
+        .select('sort_order')
+        .eq('goal_id', goalId)
+        .order('sort_order', { ascending: false })
+        .limit(1)
+
+      const nextOrder = (existing?.[0]?.sort_order ?? -1) + 1
+
+      const { data, error } = await supabase
+        .from('goal_milestones')
+        .insert({ goal_id: goalId, title, sort_order: nextOrder })
+        .select()
+        .single()
+      if (error) throw error
+      return data
+    },
+    onSuccess: () => qc.invalidateQueries({ queryKey: goalKeys.all }),
+  })
+
+  // ── AI: generate milestones for a goal ──────────────────────────────────
+  const generateMilestones = useMutation({
+    mutationFn: async ({ goalId, goalTitle, count = 5 }) => {
+      const { data: { session } } = await supabase.auth.getSession()
+
+      const res = await fetch(
+        `${import.meta.env.VITE_SUPABASE_URL}/functions/v1/chat`,
+        {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization:  `Bearer ${session.access_token}`,
+          },
+          body: JSON.stringify({
+            messages: [{
+              role: 'user',
+              content: `Create ${count} milestone checkpoints for achieving this goal. Each milestone should be a measurable, concrete achievement. Return ONLY a JSON array of strings: "${goalTitle}"`,
+            }],
+            context: {},
+          }),
+        }
+      )
+
+      const reader  = res.body.getReader()
+      const decoder = new TextDecoder()
+      let   full    = ''
+
+      while (true) {
+        const { done, value } = await reader.read()
+        if (done) break
+        const chunk = decoder.decode(value, { stream: true })
+        for (const line of chunk.split('\n')) {
+          if (!line.startsWith('data: ')) continue
+          try {
+            const ev = JSON.parse(line.slice(6))
+            if (ev.type === 'text') full += ev.delta
+          } catch {}
+        }
+      }
+
+      const clean  = full.replace(/```json|```/g, '').trim()
+      const titles = JSON.parse(clean)
+
+      // Delete old milestones and insert new ones
+      await supabase.from('goal_milestones').delete().eq('goal_id', goalId)
+      const { error } = await supabase.from('goal_milestones').insert(
+        titles.map((title, i) => ({ goal_id: goalId, title, sort_order: i }))
+      )
+      if (error) throw error
+      return titles
+    },
+    onSuccess: (titles) => {
+      qc.invalidateQueries({ queryKey: goalKeys.all })
+      toast.wise(`Generated ${titles.length} milestones with WISE`)
+    },
+    onError: (err) => toast.error(`AI failed: ${err.message}`),
+  })
+
+  return {
+    goals:              query.data ?? [],
+    isLoading:          query.isLoading,
+    createGoal:         createGoal.mutate,
+    updateGoal:         updateGoal.mutate,
+    deleteGoal:         deleteGoal.mutate,
+    toggleMilestone:    toggleMilestone.mutate,
+    addMilestone:       addMilestone.mutate,
+    generateMilestones: generateMilestones.mutateAsync,
+    isGenerating:       generateMilestones.isPending,
+  }
+}

@@ -1,0 +1,229 @@
+import { useState, useEffect } from 'react'
+import {
+  Box, TextField, Button, Typography, Chip,
+  ToggleButton, ToggleButtonGroup, alpha, IconButton,
+  CircularProgress,
+} from '@mui/material'
+import {
+  FlagRounded, CalendarTodayRounded, LabelRounded,
+  AutoAwesomeRounded, AddRounded, CloseRounded,
+  TimerRounded,
+} from '@mui/icons-material'
+import { tokens } from '@/theme'
+import { useGoals } from '@/hooks/useGoals'
+
+const PRIORITIES = [
+  { value: 'low',    label: 'Low',    color: tokens.text.muted      },
+  { value: 'medium', label: 'Medium', color: tokens.status.warning  },
+  { value: 'high',   label: 'High',   color: '#FF8C42'              },
+  { value: 'urgent', label: 'Urgent', color: tokens.status.error    },
+]
+
+const STATUSES = [
+  { value: 'todo',        label: 'To Do'       },
+  { value: 'in_progress', label: 'In Progress' },
+  { value: 'done',        label: 'Done'        },
+]
+
+const LIFE_AREAS = ['Work', 'Health', 'Learning', 'Finance', 'Family', 'Social']
+
+export default function TaskForm({ task, onSave, onCancel, loading }) {
+  const [form, setForm] = useState({
+    title:             task?.title             ?? '',
+    description:       task?.description       ?? '',
+    status:            task?.status            ?? 'todo',
+    priority:          task?.priority          ?? 'medium',
+    due_date:          task?.due_date          ?? '',
+    area:              task?.area              ?? '',
+    estimated_minutes: task?.estimated_minutes ?? '',
+    tags:              task?.tags              ?? [],
+    tagInput:          '',
+  })
+
+  const set = (key, val) => setForm((f) => ({ ...f, [key]: val }))
+
+  const addTag = () => {
+    const t = form.tagInput.trim().toLowerCase().replace(/\s+/g, '-')
+    if (t && !form.tags.includes(t)) set('tags', [...form.tags, t])
+    set('tagInput', '')
+  }
+
+  const removeTag = (tag) => set('tags', form.tags.filter((t) => t !== tag))
+
+  const handleSubmit = () => {
+    if (!form.title.trim()) return
+    onSave({
+      title:             form.title.trim(),
+      description:       form.description.trim() || null,
+      status:            form.status,
+      priority:          form.priority,
+      due_date:          form.due_date || null,
+      tags:              form.tags,
+      estimated_minutes: form.estimated_minutes ? Number(form.estimated_minutes) : null,
+    })
+  }
+
+  return (
+    <Box sx={{ display: 'flex', flexDirection: 'column', gap: 2.5 }}>
+
+      {/* Title */}
+      <TextField
+        label="Task title"
+        value={form.title}
+        onChange={(e) => set('title', e.target.value)}
+        onKeyDown={(e) => e.key === 'Enter' && handleSubmit()}
+        fullWidth
+        autoFocus
+        placeholder="What needs to be done?"
+        inputProps={{ style: { fontSize: '1rem', fontWeight: 500 } }}
+      />
+
+      {/* Description */}
+      <TextField
+        label="Notes"
+        value={form.description}
+        onChange={(e) => set('description', e.target.value)}
+        multiline
+        minRows={2}
+        maxRows={5}
+        fullWidth
+        placeholder="Add context, links, or details…"
+      />
+
+      {/* Priority */}
+      <Box>
+        <Typography sx={{ fontSize: '0.78rem', color: tokens.text.muted, mb: 1, fontWeight: 600, textTransform: 'uppercase', letterSpacing: '0.06em' }}>
+          Priority
+        </Typography>
+        <Box sx={{ display: 'flex', gap: 1 }}>
+          {PRIORITIES.map((p) => (
+            <Box
+              key={p.value}
+              onClick={() => set('priority', p.value)}
+              sx={{
+                px: 1.5, py: 0.6, borderRadius: '20px', cursor: 'pointer',
+                border: `1px solid ${form.priority === p.value ? alpha(p.color, 0.6) : tokens.border.subtle}`,
+                bgcolor: form.priority === p.value ? alpha(p.color, 0.12) : 'transparent',
+                display: 'flex', alignItems: 'center', gap: 0.75,
+                transition: 'all 0.12s',
+              }}
+            >
+              <Box sx={{ width: 6, height: 6, borderRadius: '50%', bgcolor: p.color }} />
+              <Typography sx={{ fontSize: '0.78rem', color: form.priority === p.value ? p.color : tokens.text.secondary, fontWeight: form.priority === p.value ? 600 : 400 }}>
+                {p.label}
+              </Typography>
+            </Box>
+          ))}
+        </Box>
+      </Box>
+
+      {/* Status */}
+      <Box>
+        <Typography sx={{ fontSize: '0.78rem', color: tokens.text.muted, mb: 1, fontWeight: 600, textTransform: 'uppercase', letterSpacing: '0.06em' }}>
+          Status
+        </Typography>
+        <ToggleButtonGroup
+          value={form.status} exclusive
+          onChange={(_, v) => v && set('status', v)}
+          size="small"
+          sx={{ '& .MuiToggleButton-root': { fontSize: '0.78rem', px: 2, '&.Mui-selected': { bgcolor: alpha(tokens.gold[400], 0.12), color: tokens.gold[400] } } }}
+        >
+          {STATUSES.map((s) => (
+            <ToggleButton key={s.value} value={s.value}>{s.label}</ToggleButton>
+          ))}
+        </ToggleButtonGroup>
+      </Box>
+
+      {/* Due date + Time estimate — row */}
+      <Box sx={{ display: 'flex', gap: 2 }}>
+        <TextField
+          label="Due date"
+          type="date"
+          value={form.due_date}
+          onChange={(e) => set('due_date', e.target.value)}
+          InputLabelProps={{ shrink: true }}
+          InputProps={{ startAdornment: <CalendarTodayRounded sx={{ fontSize: 15, color: tokens.text.muted, mr: 1 }} /> }}
+          sx={{ flex: 1 }}
+        />
+        <TextField
+          label="Est. minutes"
+          type="number"
+          value={form.estimated_minutes}
+          onChange={(e) => set('estimated_minutes', e.target.value)}
+          InputProps={{ startAdornment: <TimerRounded sx={{ fontSize: 15, color: tokens.text.muted, mr: 1 }} /> }}
+          inputProps={{ min: 0, step: 15 }}
+          sx={{ flex: 1 }}
+        />
+      </Box>
+
+      {/* Life area */}
+      <Box>
+        <Typography sx={{ fontSize: '0.78rem', color: tokens.text.muted, mb: 1, fontWeight: 600, textTransform: 'uppercase', letterSpacing: '0.06em' }}>
+          Life Area
+        </Typography>
+        <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 0.75 }}>
+          {LIFE_AREAS.map((a) => (
+            <Chip
+              key={a}
+              label={a}
+              size="small"
+              onClick={() => set('area', form.area === a ? '' : a)}
+              sx={{
+                cursor: 'pointer',
+                bgcolor: form.area === a ? alpha(tokens.gold[400], 0.15) : tokens.bg.overlay,
+                border: `1px solid ${form.area === a ? alpha(tokens.gold[400], 0.4) : tokens.border.default}`,
+                color: form.area === a ? tokens.gold[400] : tokens.text.secondary,
+                fontWeight: form.area === a ? 600 : 400,
+              }}
+            />
+          ))}
+        </Box>
+      </Box>
+
+      {/* Tags */}
+      <Box>
+        <Typography sx={{ fontSize: '0.78rem', color: tokens.text.muted, mb: 1, fontWeight: 600, textTransform: 'uppercase', letterSpacing: '0.06em' }}>
+          Tags
+        </Typography>
+        <Box sx={{ display: 'flex', gap: 0.75, flexWrap: 'wrap', mb: 1 }}>
+          {form.tags.map((tag) => (
+            <Chip
+              key={tag}
+              label={`#${tag}`}
+              size="small"
+              onDelete={() => removeTag(tag)}
+              sx={{ bgcolor: tokens.bg.overlay }}
+            />
+          ))}
+        </Box>
+        <Box sx={{ display: 'flex', gap: 1 }}>
+          <TextField
+            size="small"
+            placeholder="Add tag…"
+            value={form.tagInput}
+            onChange={(e) => set('tagInput', e.target.value)}
+            onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ',') { e.preventDefault(); addTag() } }}
+            sx={{ flex: 1 }}
+          />
+          <Button size="small" variant="outlined" onClick={addTag} disabled={!form.tagInput.trim()}>
+            Add
+          </Button>
+        </Box>
+      </Box>
+
+      {/* Actions */}
+      <Box sx={{ display: 'flex', gap: 1.5, pt: 1 }}>
+        <Button
+          variant="contained"
+          onClick={handleSubmit}
+          disabled={!form.title.trim() || loading}
+          sx={{ flex: 1 }}
+          startIcon={loading ? <CircularProgress size={14} color="inherit" /> : null}
+        >
+          {loading ? 'Saving…' : task ? 'Save Changes' : 'Create Task'}
+        </Button>
+        <Button variant="outlined" onClick={onCancel}>Cancel</Button>
+      </Box>
+    </Box>
+  )
+}

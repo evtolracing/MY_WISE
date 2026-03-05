@@ -1,0 +1,260 @@
+import { useState } from 'react'
+import {
+  Box, Typography, Button, Chip, alpha, IconButton,
+  TextField, CircularProgress, Divider, LinearProgress,
+} from '@mui/material'
+import {
+  EditRounded, DeleteRounded, AutoAwesomeRounded,
+  CheckCircleOutlineRounded, RadioButtonUncheckedRounded,
+  AddRounded, CalendarTodayRounded, TimerRounded,
+  FlagRounded, SubdirectoryArrowRightRounded,
+} from '@mui/icons-material'
+import { motion, AnimatePresence } from 'framer-motion'
+import { format, isPast, isToday } from 'date-fns'
+import { tokens } from '@/theme'
+import { useTasks, useTask } from '@/hooks/useTasks'
+import { WiseTooltip } from '@/components/common/WiseTooltip'
+import AnimatedList from '@/components/common/AnimatedList'
+import { SpringProgress } from '@/components/common/SpringAnimations'
+import { toast } from '@/components/common/WiseToaster'
+
+const PRIORITY_COLORS = {
+  urgent: tokens.status.error,
+  high:   '#FF8C42',
+  medium: tokens.status.warning,
+  low:    tokens.text.muted,
+}
+
+export default function TaskDetail({ taskId, onEdit, onDelete, onClose }) {
+  const { data: task, isLoading } = useTask(taskId)
+  const { toggleTask, deleteTask, breakdownTask, isBreakingDown, createTask } = useTasks()
+  const [newSubtask, setNewSubtask] = useState('')
+  const [addingSubtask, setAddingSubtask] = useState(false)
+
+  if (isLoading) return (
+    <Box sx={{ display: 'flex', justifyContent: 'center', py: 6 }}>
+      <CircularProgress size={24} sx={{ color: tokens.gold[400] }} />
+    </Box>
+  )
+  if (!task) return null
+
+  const subtasks    = task.subtasks ?? []
+  const doneCount   = subtasks.filter((s) => s.status === 'done').length
+  const subtaskPct  = subtasks.length > 0 ? Math.round((doneCount / subtasks.length) * 100) : 0
+  const isOverdue   = task.due_date && isPast(new Date(task.due_date)) && task.status !== 'done'
+  const isDueToday  = task.due_date && isToday(new Date(task.due_date))
+  const pc          = PRIORITY_COLORS[task.priority] ?? tokens.text.muted
+
+  const handleAddSubtask = () => {
+    if (!newSubtask.trim()) return
+    createTask({ title: newSubtask.trim(), parent_task_id: task.id, priority: 'medium', status: 'todo' })
+    setNewSubtask('')
+    setAddingSubtask(false)
+  }
+
+  const handleBreakdown = async () => {
+    try {
+      await breakdownTask({ taskId: task.id, taskTitle: task.title })
+    } catch {}
+  }
+
+  const handleDelete = () => {
+    deleteTask(task.id)
+    onClose?.()
+  }
+
+  return (
+    <Box>
+      {/* Meta chips */}
+      <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 0.75, mb: 2 }}>
+        <Chip
+          label={task.priority}
+          size="small"
+          sx={{ bgcolor: alpha(pc, 0.12), color: pc, fontWeight: 600, border: 'none', fontSize: '0.72rem' }}
+        />
+        <Chip
+          label={{ todo: 'To Do', in_progress: 'In Progress', done: 'Done' }[task.status] ?? task.status}
+          size="small"
+          sx={{ bgcolor: task.status === 'done' ? alpha(tokens.status.success, 0.1) : tokens.bg.overlay, color: task.status === 'done' ? tokens.status.success : tokens.text.secondary, border: 'none' }}
+        />
+        {task.life_areas && (
+          <Chip label={task.life_areas.name} size="small" />
+        )}
+        {task.ai_generated && (
+          <Chip
+            icon={<AutoAwesomeRounded sx={{ fontSize: 11 }} />}
+            label="AI created"
+            size="small"
+            sx={{ bgcolor: alpha(tokens.gold[400], 0.08), color: tokens.gold[400], border: 'none', fontSize: '0.68rem' }}
+          />
+        )}
+      </Box>
+
+      {/* Due date */}
+      {task.due_date && (
+        <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, mb: 2 }}>
+          <CalendarTodayRounded sx={{ fontSize: 14, color: isOverdue ? tokens.status.error : isDueToday ? tokens.status.warning : tokens.text.muted }} />
+          <Typography sx={{ fontSize: '0.83rem', color: isOverdue ? tokens.status.error : isDueToday ? tokens.status.warning : tokens.text.secondary, fontWeight: isOverdue || isDueToday ? 600 : 400 }}>
+            {isToday(new Date(task.due_date)) ? 'Due today' : isOverdue ? `Overdue — ${format(new Date(task.due_date), 'MMM d')}` : `Due ${format(new Date(task.due_date), 'EEEE, MMM d')}`}
+          </Typography>
+        </Box>
+      )}
+
+      {/* Estimated time */}
+      {task.estimated_minutes && (
+        <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, mb: 2 }}>
+          <TimerRounded sx={{ fontSize: 14, color: tokens.text.muted }} />
+          <Typography sx={{ fontSize: '0.83rem', color: tokens.text.secondary }}>
+            {task.estimated_minutes >= 60
+              ? `${Math.floor(task.estimated_minutes / 60)}h ${task.estimated_minutes % 60 > 0 ? `${task.estimated_minutes % 60}m` : ''}`
+              : `${task.estimated_minutes}m`} estimated
+          </Typography>
+        </Box>
+      )}
+
+      {/* Description */}
+      {task.description && (
+        <Box sx={{ p: 1.75, borderRadius: '8px', background: tokens.bg.overlay, border: `1px solid ${tokens.border.subtle}`, mb: 2.5 }}>
+          <Typography sx={{ fontSize: '0.875rem', lineHeight: 1.65, color: tokens.text.secondary }}>
+            {task.description}
+          </Typography>
+        </Box>
+      )}
+
+      {/* Tags */}
+      {task.tags?.length > 0 && (
+        <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 0.5, mb: 2.5 }}>
+          {task.tags.map((t) => (
+            <Chip key={t} label={`#${t}`} size="small" sx={{ bgcolor: tokens.bg.overlay, fontSize: '0.68rem' }} />
+          ))}
+        </Box>
+      )}
+
+      <Divider sx={{ mb: 2.5 }} />
+
+      {/* Subtasks */}
+      <Box sx={{ mb: 2.5 }}>
+        <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', mb: 1.25 }}>
+          <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
+            <SubdirectoryArrowRightRounded sx={{ fontSize: 15, color: tokens.text.muted }} />
+            <Typography sx={{ fontSize: '0.83rem', fontWeight: 600, color: tokens.text.primary }}>
+              Subtasks
+            </Typography>
+            {subtasks.length > 0 && (
+              <Typography sx={{ fontSize: '0.72rem', color: tokens.text.muted }}>
+                {doneCount}/{subtasks.length}
+              </Typography>
+            )}
+          </Box>
+          <Box sx={{ display: 'flex', gap: 0.75 }}>
+            <WiseTooltip content="AI: Break into subtasks">
+              <IconButton
+                size="small"
+                onClick={handleBreakdown}
+                disabled={isBreakingDown}
+                sx={{ color: tokens.gold[400], '&:hover': { bgcolor: alpha(tokens.gold[400], 0.1) } }}
+              >
+                {isBreakingDown
+                  ? <CircularProgress size={13} sx={{ color: tokens.gold[400] }} />
+                  : <AutoAwesomeRounded sx={{ fontSize: 14 }} />
+                }
+              </IconButton>
+            </WiseTooltip>
+            <IconButton size="small" onClick={() => setAddingSubtask(true)} sx={{ color: tokens.text.muted }}>
+              <AddRounded sx={{ fontSize: 14 }} />
+            </IconButton>
+          </Box>
+        </Box>
+
+        {/* Subtask progress */}
+        {subtasks.length > 0 && (
+          <SpringProgress value={subtaskPct} height={3} sx={{ mb: 1.25 }} />
+        )}
+
+        <AnimatedList>
+          {subtasks.map((sub) => (
+            <Box
+              key={sub.id}
+              sx={{
+                display: 'flex', alignItems: 'center', gap: 1.25,
+                py: 0.9, px: 1, borderRadius: '6px',
+                '&:hover': { bgcolor: tokens.bg.overlay },
+                cursor: 'pointer', transition: 'background 0.1s',
+              }}
+              onClick={() => toggleTask({ id: sub.id, currentStatus: sub.status })}
+            >
+              {sub.status === 'done'
+                ? <CheckCircleOutlineRounded sx={{ fontSize: 15, color: tokens.status.success, flexShrink: 0 }} />
+                : <RadioButtonUncheckedRounded sx={{ fontSize: 15, color: tokens.text.muted, flexShrink: 0 }} />
+              }
+              <Typography sx={{
+                fontSize: '0.83rem',
+                color: sub.status === 'done' ? tokens.text.muted : tokens.text.primary,
+                textDecoration: sub.status === 'done' ? 'line-through' : 'none',
+                flex: 1,
+              }}>
+                {sub.title}
+              </Typography>
+            </Box>
+          ))}
+        </AnimatedList>
+
+        {/* Add subtask inline */}
+        <AnimatePresence>
+          {addingSubtask && (
+            <motion.div initial={{ opacity: 0, height: 0 }} animate={{ opacity: 1, height: 'auto' }} exit={{ opacity: 0, height: 0 }}>
+              <Box sx={{ display: 'flex', gap: 1, mt: 1 }}>
+                <TextField
+                  size="small"
+                  placeholder="Subtask title…"
+                  value={newSubtask}
+                  onChange={(e) => setNewSubtask(e.target.value)}
+                  onKeyDown={(e) => { if (e.key === 'Enter') handleAddSubtask(); if (e.key === 'Escape') setAddingSubtask(false) }}
+                  autoFocus
+                  fullWidth
+                  sx={{ '& .MuiOutlinedInput-root': { fontSize: '0.83rem' } }}
+                />
+                <Button size="small" variant="contained" onClick={handleAddSubtask} disabled={!newSubtask.trim()}>Add</Button>
+                <Button size="small" variant="outlined" onClick={() => setAddingSubtask(false)}>Cancel</Button>
+              </Box>
+            </motion.div>
+          )}
+        </AnimatePresence>
+
+        {subtasks.length === 0 && !addingSubtask && !isBreakingDown && (
+          <Box sx={{ py: 1.5, textAlign: 'center', border: `1px dashed ${tokens.border.subtle}`, borderRadius: '8px', cursor: 'pointer' }} onClick={() => setAddingSubtask(true)}>
+            <Typography variant="caption" sx={{ color: tokens.text.muted }}>
+              No subtasks — add one or let WISE break it down ✦
+            </Typography>
+          </Box>
+        )}
+      </Box>
+
+      <Divider sx={{ mb: 2 }} />
+
+      {/* Action buttons */}
+      <Box sx={{ display: 'flex', gap: 1.5, flexWrap: 'wrap' }}>
+        <Button
+          variant="contained"
+          size="small"
+          onClick={() => { toggleTask({ id: task.id, currentStatus: task.status }); onClose?.() }}
+        >
+          {task.status === 'done' ? 'Mark Incomplete' : 'Mark Complete'}
+        </Button>
+        <Button variant="outlined" size="small" onClick={() => onEdit?.(task)} startIcon={<EditRounded sx={{ fontSize: 14 }} />}>
+          Edit
+        </Button>
+        <Button
+          variant="outlined"
+          size="small"
+          color="error"
+          onClick={handleDelete}
+          startIcon={<DeleteRounded sx={{ fontSize: 14 }} />}
+          sx={{ ml: 'auto' }}
+        >
+          Delete
+        </Button>
+      </Box>
+    </Box>
+  )
+}
