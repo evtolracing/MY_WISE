@@ -1,0 +1,73 @@
+import { create } from 'zustand'
+import { auth, db } from '@/lib/supabase'
+
+export const useAuthStore = create((set, get) => ({
+  user: null,
+  profile: null,
+  session: null,
+  loading: true,
+  initialized: false,
+
+  setSession: (session) => {
+    set({
+      session,
+      user: session?.user ?? null,
+    })
+  },
+
+  loadProfile: async (userId) => {
+    try {
+      const { data } = await db.profile.get(userId)
+      if (data) set({ profile: data })
+    } catch (err) {
+      console.error('Profile load error:', err)
+    }
+  },
+
+  initialize: async () => {
+    try {
+      const { data: { session } } = await auth.getSession()
+      set({ session, user: session?.user ?? null })
+
+      if (session?.user) {
+        await get().loadProfile(session.user.id)
+      }
+    } catch (err) {
+      console.error('Auth init error:', err)
+    } finally {
+      set({ loading: false, initialized: true })
+    }
+  },
+
+  signInWithGoogle: async () => {
+    set({ loading: true })
+    const { error } = await auth.signInWithGoogle()
+    if (error) {
+      set({ loading: false })
+      throw error
+    }
+  },
+
+  signInWithEmail: async (email, password) => {
+    set({ loading: true })
+    const { data, error } = await auth.signInWithEmail(email, password)
+    if (error) {
+      set({ loading: false })
+      throw error
+    }
+    return data
+  },
+
+  signOut: async () => {
+    await auth.signOut()
+    set({ user: null, session: null, profile: null })
+  },
+
+  updateProfile: async (updates) => {
+    const { user } = get()
+    if (!user) return
+    const { data, error } = await db.profile.upsert({ id: user.id, ...updates })
+    if (!error && data) set({ profile: data })
+    return { data, error }
+  },
+}))
