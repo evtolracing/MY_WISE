@@ -25,6 +25,8 @@ import { useTasks } from '@/hooks/useTasks'
 import { useGoals } from '@/hooks/useGoals'
 import { useUpcomingEvents } from '@/hooks/useEvents'
 import { useAgents } from '@/hooks/useAgents'
+import { useSetAtom } from 'jotai'
+import { selectedTaskAtom, taskDrawerOpenAtom } from '@/store/atoms'
 
 const LifeBalanceOrb = lazy(() =>
   import('@/components/three/LifeBalanceOrb').catch(() => ({
@@ -131,6 +133,8 @@ function SectionCard({ title, actionLabel, onAction, children, sx = {} }) {
 export default function Dashboard() {
   const navigate = useNavigate()
   const { profile, user } = useAuthStore()
+  const setSelectedTask   = useSetAtom(selectedTaskAtom)
+  const setTaskDrawerOpen = useSetAtom(taskDrawerOpenAtom)
   const greetingRef  = useRef(null)
   const insightRef   = useRef(null)
   const containerRef = useStaggerAnimation('[data-stagger]')
@@ -409,7 +413,7 @@ export default function Dashboard() {
             ) : (
             <AnimatedList sx={{ py: 0.5 }}>
               {todayTasks.map((task) => (
-                <Box key={task.id} onClick={() => navigate('/tasks')} sx={{
+                <Box key={task.id} onClick={() => { setSelectedTask(task); setTaskDrawerOpen(true); navigate('/tasks') }} sx={{
                   display: 'flex', alignItems: 'center', gap: 1.5,
                   px: 2.5, py: 1.25, cursor: 'pointer',
                   transition: 'background 0.12s', opacity: task.status === 'done' ? 0.5 : 1,
