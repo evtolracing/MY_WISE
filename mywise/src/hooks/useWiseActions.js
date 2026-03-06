@@ -144,6 +144,7 @@ export function useWiseActions() {
 
           const rows = milestones.map((ms, i) => ({
             goal_id:    goalId,
+            user_id:    user.id,
             title:      ms.title,
             completed:  false,
             sort_order: ms.sort_order ?? (baseOrder + i),

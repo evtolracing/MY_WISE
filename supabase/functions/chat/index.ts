@@ -203,7 +203,7 @@ When a user says something that implies an action ("remind me to...", "add that 
 }
 
 // ─── Tool executor (runs tool calls, returns results to Claude) ───────────────
-async function executeTool(toolName, toolInput, supabaseClient) {
+async function executeTool(toolName, toolInput, supabaseClient, userId) {
   console.log(`Executing tool: ${toolName}`, toolInput)
 
   switch (toolName) {
@@ -400,6 +400,7 @@ async function executeTool(toolName, toolInput, supabaseClient) {
         .from('goal_milestones')
         .insert({
           goal_id:    goals[0].id,
+          user_id:    userId,
           title:      toolInput.title,
           completed:  false,
           sort_order: sortOrder,
@@ -485,6 +486,16 @@ Deno.serve(async (req) => {
       Deno.env.get('SUPABASE_ANON_KEY')!,
       { global: { headers: { Authorization: authHeader } } }
     )
+
+    // Get authenticated user ID for inserts that require user_id
+    const { data: { user: authUser } } = await supabase.auth.getUser()
+    const userId = authUser?.id
+    if (!userId) {
+      return new Response(JSON.stringify({ error: 'Unauthorized' }), {
+        status: 401,
+        headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+      })
+    }
 
     // Init Anthropic
     const anthropic = new Anthropic({
@@ -611,7 +622,7 @@ Deno.serve(async (req) => {
           // Execute all tool calls
           const toolResults = []
           for (const toolUse of toolUses) {
-            const result = await executeTool(toolUse.name, toolUse.input, supabase)
+            const result = await executeTool(toolUse.name, toolUse.input, supabase, userId)
             await sendEvent({ type: 'tool_result', name: toolUse.name, result })
             toolResults.push({
               type:        'tool_result',
