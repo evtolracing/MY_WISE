@@ -218,6 +218,8 @@ export function useChat(conversationId = null) {
                 queryClient.invalidateQueries({ queryKey: ['events'] })
               if (event.name === 'create_journal_entry')
                 queryClient.invalidateQueries({ queryKey: ['journal'] })
+              if (event.name === 'create_goal' || event.name === 'get_goals' || event.name === 'create_milestone' || event.name === 'update_goal_progress')
+                queryClient.invalidateQueries({ queryKey: ['goals'] })
               break
 
             case 'done':

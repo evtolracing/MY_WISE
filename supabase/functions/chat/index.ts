@@ -116,6 +116,43 @@ const WISE_TOOLS = [
       required: ['message', 'remind_at'],
     },
   },
+  {
+    name: 'create_goal',
+    description: 'Create a new goal for the user. Use when user wants to set a goal, objective, or long-term aspiration.',
+    input_schema: {
+      type: 'object',
+      properties: {
+        title:       { type: 'string', description: 'Clear, inspiring goal title' },
+        description: { type: 'string', description: 'Detailed description of the goal' },
+        target_date: { type: 'string', description: 'Target completion date YYYY-MM-DD' },
+        life_area:   { type: 'string', description: 'Life area: Work, Health, Learning, Finance, Family, Social' },
+      },
+      required: ['title'],
+    },
+  },
+  {
+    name: 'get_goals',
+    description: 'Retrieve the user\'s goals with milestones. Use when user asks about their goals, progress, or objectives.',
+    input_schema: {
+      type: 'object',
+      properties: {
+        status: { type: 'string', enum: ['active','completed','paused'], description: 'Filter by status' },
+      },
+    },
+  },
+  {
+    name: 'create_milestone',
+    description: 'Create a milestone for an existing goal. Use when user wants to break a goal into steps, add checkpoints, or create sub-objectives.',
+    input_schema: {
+      type: 'object',
+      properties: {
+        goal_name:  { type: 'string', description: 'Name or partial name of the parent goal' },
+        title:      { type: 'string', description: 'Milestone title — a specific, measurable step toward the goal' },
+        sort_order: { type: 'number', description: 'Order within the goal (1, 2, 3...)' },
+      },
+      required: ['goal_name', 'title'],
+    },
+  },
 ]
 
 // ─── WISE System Prompt ───────────────────────────────────────────────────────
@@ -294,6 +331,86 @@ async function executeTool(toolName, toolInput, supabaseClient) {
       return { success: true, message: `Reminder scheduled for ${toolInput.remind_at}: "${toolInput.message}"` }
     }
 
+    case 'create_goal': {
+      // Look up life_area_id if provided
+      let life_area_id = null
+      if (toolInput.life_area) {
+        const { data: areas } = await supabaseClient
+          .from('life_areas')
+          .select('id, name')
+          .ilike('name', `%${toolInput.life_area}%`)
+          .limit(1)
+        if (areas?.length) life_area_id = areas[0].id
+      }
+
+      const { data, error } = await supabaseClient
+        .from('goals')
+        .insert({
+          title:        toolInput.title,
+          description:  toolInput.description || null,
+          target_date:  toolInput.target_date || null,
+          life_area_id,
+          status:       'active',
+          progress:     0,
+        })
+        .select()
+        .single()
+
+      if (error) return { success: false, error: error.message }
+      return { success: true, goal: data, message: `Created goal: "${toolInput.title}"` }
+    }
+
+    case 'get_goals': {
+      let query = supabaseClient
+        .from('goals')
+        .select(`*, life_areas(id, name, color, icon), milestones:goal_milestones(id, title, completed, sort_order)`)
+        .order('created_at', { ascending: false })
+        .limit(15)
+
+      if (toolInput.status) query = query.eq('status', toolInput.status)
+
+      const { data, error } = await query
+      if (error) return { success: false, error: error.message }
+      return { success: true, goals: data, count: data.length }
+    }
+
+    case 'create_milestone': {
+      // Find goal by partial name match
+      const { data: goals } = await supabaseClient
+        .from('goals')
+        .select('id, title')
+        .ilike('title', `%${toolInput.goal_name}%`)
+        .limit(1)
+
+      if (!goals?.length) return { success: false, error: `Goal not found matching "${toolInput.goal_name}"` }
+
+      // Determine sort order
+      let sortOrder = toolInput.sort_order
+      if (!sortOrder) {
+        const { data: existing } = await supabaseClient
+          .from('goal_milestones')
+          .select('sort_order')
+          .eq('goal_id', goals[0].id)
+          .order('sort_order', { ascending: false })
+          .limit(1)
+        sortOrder = (existing?.[0]?.sort_order ?? 0) + 1
+      }
+
+      const { data, error } = await supabaseClient
+        .from('goal_milestones')
+        .insert({
+          goal_id:    goals[0].id,
+          title:      toolInput.title,
+          completed:  false,
+          sort_order: sortOrder,
+        })
+        .select()
+        .single()
+
+      if (error) return { success: false, error: error.message }
+      return { success: true, milestone: data, goal: goals[0].title, message: `Added milestone "${toolInput.title}" to goal "${goals[0].title}"` }
+    }
+
     case 'search_web': {
       const braveKey = Deno.env.get('BRAVE_SEARCH_API_KEY')
       if (!braveKey) {
@@ -392,15 +509,35 @@ Deno.serve(async (req) => {
         let iterationCount  = 0
         const MAX_ITERATIONS = 6
 
+        // Sanitize messages — strip any extra fields from tool_use blocks
+        // that could have leaked from a previous streaming accumulation
+        function sanitizeMessages(msgs) {
+          return msgs.map((m) => {
+            if (!Array.isArray(m.content)) return m
+            return {
+              ...m,
+              content: m.content.map((block) => {
+                if (block.type === 'tool_use') {
+                  return { type: 'tool_use', id: block.id, name: block.name, input: block.input }
+                }
+                if (block.type === 'tool_result') {
+                  return { type: 'tool_result', tool_use_id: block.tool_use_id, content: block.content }
+                }
+                return block
+              }),
+            }
+          })
+        }
+
         while (iterationCount < MAX_ITERATIONS) {
           iterationCount++
 
           const response = await anthropic.messages.create({
             model:      'claude-opus-4-6',
-            max_tokens: 2048,
+            max_tokens: 4096,
             system:     systemPrompt,
             tools:      WISE_TOOLS,
-            messages:   currentMessages,
+            messages:   sanitizeMessages(currentMessages),
             stream:     true,
           })
 
