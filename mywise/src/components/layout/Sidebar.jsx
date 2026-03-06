@@ -10,6 +10,7 @@ import {
   AutoStoriesRounded, FitnessCenterRounded, BarChartRounded,
   PowerRounded, SettingsRounded, NotificationsRounded,
   ChevronLeftRounded, ChevronRightRounded, LightbulbRounded,
+  PsychologyRounded,
 } from '@mui/icons-material'
 import { motion, AnimatePresence } from 'framer-motion'
 import { useAuthStore } from '@/store/auth'
@@ -36,6 +37,7 @@ const NAV_ITEMS = [
     section: 'Intelligence',
     items: [
       { label: 'Agents', icon: SmartToyRounded, path: '/agents', key: 'agents' },
+      { label: 'Memory', icon: PsychologyRounded, path: '/memory', key: 'memory' },
       { label: 'Analytics', icon: BarChartRounded, path: '/analytics', key: 'analytics' },
     ],
   },

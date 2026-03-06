@@ -13,6 +13,7 @@ import HabitsPage from '@/pages/Habits'
 import AnalyticsPage from '@/pages/Analytics'
 import IntegrationsPage from '@/pages/Integrations'
 import SettingsPage from '@/pages/Settings'
+import MemoryPage from '@/pages/Memory'
 import ProtectedRoute from '@/components/common/ProtectedRoute'
 
 export const router = createBrowserRouter([
@@ -42,6 +43,7 @@ export const router = createBrowserRouter([
       { path: 'analytics', element: <AnalyticsPage /> },
       { path: 'integrations', element: <IntegrationsPage /> },
       { path: 'settings', element: <SettingsPage /> },
+      { path: 'memory', element: <MemoryPage /> },
       { path: '*', element: <Navigate to="/" replace /> },
     ],
   },

@@ -372,20 +372,3 @@ export default function IntegrationsPage() {
     </Box>
   )
 }
-
-      <Typography
-        sx={{
-          fontFamily: '"Instrument Serif", serif',
-          fontSize: '2rem',
-          color: tokens.text.primary,
-          mb: 1,
-        }}
-      >
-        Integrations
-      </Typography>
-      <Typography variant="body2">
-        This module is being built in the next stage. Stay tuned.
-      </Typography>
-    </Box>
-  )
-}
