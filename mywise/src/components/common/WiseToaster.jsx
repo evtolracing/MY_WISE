@@ -55,6 +55,10 @@ export const toast = {
     },
     ...opts,
   }),
+  loading: (msg, opts) => sonnerToast.loading(msg, {
+    style: { borderLeft: `3px solid ${tokens.ice[400]}` },
+    ...opts,
+  }),
   promise: (promise, msgs) => sonnerToast.promise(promise, msgs),
   dismiss: (id) => sonnerToast.dismiss(id),
 }

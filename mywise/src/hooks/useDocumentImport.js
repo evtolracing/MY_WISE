@@ -3,6 +3,8 @@ import { supabase } from '@/lib/supabase'
 import { useAuthStore } from '@/store/auth'
 import { useQueryClient } from '@tanstack/react-query'
 import { toast } from '@/components/common/WiseToaster'
+import { goalKeys } from '@/hooks/useGoals'
+import { taskKeys } from '@/hooks/useTasks'
 
 const SUPPORTED_TYPES = [
   'text/plain',
@@ -159,7 +161,7 @@ export function useDocumentImport() {
         }))
         const { error } = await supabase.from('goals').insert(rows)
         if (error) throw error
-        qc.invalidateQueries({ queryKey: ['goals'] })
+        qc.invalidateQueries({ queryKey: goalKeys.all })
       }
 
       if (selectedTasks.length) {
@@ -174,7 +176,7 @@ export function useDocumentImport() {
         }))
         const { error } = await supabase.from('tasks').insert(rows)
         if (error) throw error
-        qc.invalidateQueries({ queryKey: ['tasks'] })
+        qc.invalidateQueries({ queryKey: taskKeys.all })
       }
 
       toast.success(
