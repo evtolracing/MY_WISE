@@ -42,7 +42,8 @@ async function extractText(file) {
     file.type === 'application/vnd.openxmlformats-officedocument.wordprocessingml.document' ||
     file.type === 'application/msword'
   ) {
-    const mammoth      = await import(/* @vite-ignore */ 'https://cdn.jsdelivr.net/npm/mammoth@1.8.0/mammoth.browser.min.js')
+    const mammothMod   = await import(/* @vite-ignore */ 'https://cdn.jsdelivr.net/npm/mammoth@1.8.0/mammoth.browser.min.js')
+    const mammoth      = mammothMod.default ?? mammothMod
     const arrayBuffer  = await file.arrayBuffer()
     const result       = await mammoth.extractRawText({ arrayBuffer })
     return result.value
