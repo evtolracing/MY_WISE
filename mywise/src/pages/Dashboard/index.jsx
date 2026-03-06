@@ -1,8 +1,8 @@
-import { useEffect, useRef, Suspense, lazy } from 'react'
+import { useEffect, useRef, useMemo, Suspense, lazy } from 'react'
 import { useNavigate } from 'react-router-dom'
 import {
   Box, Grid, Typography, Card, CardContent,
-  LinearProgress, Chip, alpha, IconButton,
+  LinearProgress, Chip, alpha, IconButton, Skeleton,
 } from '@mui/material'
 import {
   TaskAltRounded, TrackChangesRounded, SmartToyRounded,
@@ -14,58 +14,23 @@ import {
   AreaChart, Area, XAxis, YAxis,
   ResponsiveContainer, Tooltip as RechartsTooltip,
 } from 'recharts'
-import { format } from 'date-fns'
+import { format, isToday, isPast, startOfWeek, endOfWeek, differenceInMinutes, subDays, isSameDay } from 'date-fns'
 import { tokens } from '@/theme'
 import { useAuthStore } from '@/store/auth'
 import { useStaggerAnimation, useCountAnimation, gsap } from '@/lib/gsap'
 import { SpringProgress, SpringCounter, AgentPulse, SpringCard } from '@/components/common/SpringAnimations'
 import { WiseTooltip } from '@/components/common/WiseTooltip'
 import AnimatedList from '@/components/common/AnimatedList'
+import { useTasks } from '@/hooks/useTasks'
+import { useGoals } from '@/hooks/useGoals'
+import { useUpcomingEvents } from '@/hooks/useEvents'
+import { useAgents } from '@/hooks/useAgents'
 
 const LifeBalanceOrb = lazy(() =>
   import('@/components/three/LifeBalanceOrb').catch(() => ({
     default: () => null,
   }))
 )
-
-const ACTIVITY_DATA = [
-  { day: 'Mon', tasks: 3,  focus: 4.5 },
-  { day: 'Tue', tasks: 7,  focus: 6.2 },
-  { day: 'Wed', tasks: 5,  focus: 5.8 },
-  { day: 'Thu', tasks: 9,  focus: 7.1 },
-  { day: 'Fri', tasks: 6,  focus: 5.0 },
-  { day: 'Sat', tasks: 2,  focus: 2.5 },
-  { day: 'Sun', tasks: 4,  focus: 3.8 },
-]
-
-const LIFE_BALANCE = [
-  { area: 'Work',     value: 85 },
-  { area: 'Health',   value: 78 },
-  { area: 'Learning', value: 90 },
-  { area: 'Finance',  value: 70 },
-  { area: 'Family',   value: 62 },
-  { area: 'Social',   value: 55 },
-]
-
-const TODAY_TASKS = [
-  { id: 1, title: 'Review Q2 planning document', priority: 'high',   done: false, area: 'Work'     },
-  { id: 2, title: 'Morning workout — 45 min',    priority: 'medium', done: true,  area: 'Health'   },
-  { id: 3, title: 'Call with design team 2pm',   priority: 'high',   done: false, area: 'Work'     },
-  { id: 4, title: 'Read 30 pages current book',  priority: 'low',    done: false, area: 'Learning' },
-  { id: 5, title: 'Prepare weekly budget review',priority: 'medium', done: true,  area: 'Finance'  },
-]
-
-const UPCOMING_EVENTS = [
-  { id: 1, title: 'Design Review',       time: '2:00 PM', duration: '1h',  today: true  },
-  { id: 2, title: 'Team Standup',        time: '9:00 AM', duration: '30m', today: false },
-  { id: 3, title: 'Dentist Appointment', time: '11:30 AM',duration: '1h',  today: false },
-]
-
-const ACTIVE_AGENTS = [
-  { id: 1, name: 'Morning Briefing', status: 'idle',      lastRun: '6:00 AM today' },
-  { id: 2, name: 'Task Prioritizer', status: 'running',   lastRun: 'Running now'   },
-  { id: 3, name: 'Weekly Digest',    status: 'scheduled', lastRun: 'In 2 days'     },
-]
 
 const PRIORITY_COLORS = {
   high: tokens.status.error, medium: tokens.status.warning, low: tokens.text.muted,
@@ -167,13 +132,88 @@ export default function Dashboard() {
   const insightRef   = useRef(null)
   const containerRef = useStaggerAnimation('[data-stagger]')
 
+  // ── Hook into real Supabase data ──────────────────────────────────────────
+  const { tasks, isLoading: tasksLoading }   = useTasks()
+  const { goals, isLoading: goalsLoading }   = useGoals()
+  const upcomingQuery                         = useUpcomingEvents(5)
+  const { agents, isLoading: agentsLoading } = useAgents()
+  const rawUpcoming  = upcomingQuery.data ?? []
+  const eventsLoading = upcomingQuery.isLoading
+
   const now      = new Date()
   const hour     = now.getHours()
   const greeting = hour < 12 ? 'Good morning' : hour < 17 ? 'Good afternoon' : 'Good evening'
   const name     = profile?.name ?? user?.email?.split('@')[0] ?? 'there'
 
-  const completedToday = TODAY_TASKS.filter((t) => t.done).length
-  const completionPct  = Math.round((completedToday / TODAY_TASKS.length) * 100)
+  // ── Derived data ──────────────────────────────────────────────────────────
+  const todayTasks = useMemo(() =>
+    (tasks ?? []).filter((t) => {
+      if (t.status === 'cancelled') return false
+      if (t.due_date && isToday(new Date(t.due_date))) return true
+      if (t.scheduled_at && isToday(new Date(t.scheduled_at))) return true
+      if (isToday(new Date(t.created_at)) && t.status !== 'done') return true
+      return false
+    }).slice(0, 8),
+  [tasks])
+
+  const completedToday = todayTasks.filter((t) => t.status === 'done').length
+  const completionPct  = todayTasks.length > 0 ? Math.round((completedToday / todayTasks.length) * 100) : 0
+
+  const activeGoals = useMemo(() =>
+    (goals ?? []).filter((g) => g.status === 'active'),
+  [goals])
+
+  const nearComplete = activeGoals.filter((g) => (g.progress ?? 0) >= 75).length
+
+  const upcomingEvents = useMemo(() =>
+    rawUpcoming.map((e) => {
+      const start = new Date(e.start_at)
+      const end   = new Date(e.end_at)
+      const mins  = differenceInMinutes(end, start)
+      const dur   = mins >= 60 ? `${Math.round(mins / 60)}h` : `${mins}m`
+      return { ...e, time: format(start, 'h:mm a'), duration: dur, today: isToday(start) }
+    }),
+  [rawUpcoming])
+
+  const activeAgents = useMemo(() =>
+    (agents ?? []).filter((a) => a.enabled !== false).slice(0, 5),
+  [agents])
+
+  // ── Weekly activity from real tasks ───────────────────────────────────────
+  const activityData = useMemo(() => {
+    const dayNames = ['Sun','Mon','Tue','Wed','Thu','Fri','Sat']
+    const counts = Array.from({ length: 7 }, (_, i) => {
+      const d = subDays(now, 6 - i)
+      const completed = (tasks ?? []).filter((t) =>
+        t.completed_at && isSameDay(new Date(t.completed_at), d)
+      ).length
+      const created = (tasks ?? []).filter((t) =>
+        isSameDay(new Date(t.created_at), d)
+      ).length
+      return { day: dayNames[d.getDay()], tasks: completed, created }
+    })
+    return counts
+  }, [tasks])
+
+  // ── Life balance from goals per area ──────────────────────────────────────
+  const lifeBalance = useMemo(() => {
+    const areaMap = {}
+    for (const g of activeGoals) {
+      const areaName = g.life_areas?.name ?? 'General'
+      if (!areaMap[areaName]) areaMap[areaName] = { total: 0, sum: 0 }
+      areaMap[areaName].total += 1
+      areaMap[areaName].sum   += (g.progress ?? 0)
+    }
+    const entries = Object.entries(areaMap).map(([area, { total, sum }]) => ({
+      area,
+      value: Math.round(sum / total),
+    }))
+    return entries.length > 0 ? entries : [{ area: 'No goals yet', value: 0 }]
+  }, [activeGoals])
+
+  const overdueTasks = (tasks ?? []).filter((t) =>
+    t.due_date && isPast(new Date(t.due_date)) && t.status !== 'done' && t.status !== 'cancelled'
+  ).length
 
   useEffect(() => {
     if (!greetingRef.current) return
@@ -217,7 +257,7 @@ export default function Dashboard() {
             <Typography sx={{ color: tokens.text.secondary, fontSize: '0.9rem' }}>
               {format(now, "EEEE, MMMM d · h:mm a")} {' · '}
               <Box component="span" sx={{ color: tokens.sage[300] }}>
-                {completedToday} of {TODAY_TASKS.length} tasks done today
+                {completedToday} of {todayTasks.length} tasks done today
               </Box>
             </Typography>
           </Box>
@@ -255,9 +295,14 @@ export default function Dashboard() {
               WISE Insight
             </Typography>
             <Typography sx={{ fontSize: '0.8rem', color: tokens.text.secondary }}>
-              You're trending{' '}
-              <Box component="span" sx={{ color: tokens.status.success, fontWeight: 600 }}>23% more productive</Box>{' '}
-              this week. Peak focus window is 9–11 AM — 3 high-priority tasks are best scheduled then.
+              You have{' '}
+              <Box component="span" sx={{ color: tokens.gold[400], fontWeight: 600 }}>{(tasks ?? []).length} tasks</Box>{' '}
+              and{' '}
+              <Box component="span" sx={{ color: tokens.sage[400], fontWeight: 600 }}>{activeGoals.length} active goals</Box>.
+              {overdueTasks > 0 && (
+                <>{' '}<Box component="span" sx={{ color: tokens.status.error, fontWeight: 600 }}>{overdueTasks} overdue</Box> — consider prioritizing those.</>
+              )}
+              {overdueTasks === 0 && ' Everything is on track!'}
             </Typography>
           </Box>
           <Chip label="Ask WISE" size="small" onClick={() => navigate('/chat')} sx={{
@@ -271,10 +316,10 @@ export default function Dashboard() {
       {/* Stat cards */}
       <Grid container spacing={2} sx={{ mb: 3 }}>
         {[
-          { icon: TaskAltRounded,     label: 'Tasks This Week',   value: '24', sub: '5 overdue',         color: tokens.gold[400],      trend: 12, delay: 0.0  },
-          { icon: TrackChangesRounded,label: 'Active Goals',      value: '6',  sub: '2 near completion', color: tokens.sage[400],      trend: 8,  delay: 0.07 },
-          { icon: SmartToyRounded,    label: 'Agent Runs Today',  value: '12', sub: '3 agents active',   color: tokens.ice[400],       trend: 31, delay: 0.14 },
-          { icon: TrendingUpRounded,  label: 'Productivity Score',value: '87', sub: 'vs last week',      color: tokens.status.success, trend: 5,  delay: 0.21 },
+          { icon: TaskAltRounded,     label: 'Tasks',              value: String((tasks ?? []).length), sub: overdueTasks > 0 ? `${overdueTasks} overdue` : 'All on track',  color: tokens.gold[400],      delay: 0.0  },
+          { icon: TrackChangesRounded,label: 'Active Goals',       value: String(activeGoals.length),   sub: nearComplete > 0 ? `${nearComplete} near completion` : '',       color: tokens.sage[400],      delay: 0.07 },
+          { icon: SmartToyRounded,    label: 'Agents',             value: String(activeAgents.length),  sub: `${activeAgents.length} configured`,                             color: tokens.ice[400],       delay: 0.14 },
+          { icon: CalendarTodayRounded,label: 'Upcoming Events',   value: String(upcomingEvents.length),sub: upcomingEvents.length > 0 ? `Next: ${upcomingEvents[0]?.title?.slice(0, 20) ?? ''}` : 'None scheduled', color: tokens.status.success, delay: 0.21 },
         ].map((stat) => (
           <Grid item xs={6} md={3} key={stat.label}>
             <StatCard {...stat} />
@@ -290,7 +335,7 @@ export default function Dashboard() {
           <SectionCard title="Weekly Activity" actionLabel="Full analytics" onAction={() => navigate('/analytics')}>
             <Box sx={{ p: 2.5, pt: 2 }}>
               <ResponsiveContainer width="100%" height={200}>
-                <AreaChart data={ACTIVITY_DATA} margin={{ top: 5, right: 5, left: -20, bottom: 0 }}>
+                <AreaChart data={activityData} margin={{ top: 5, right: 5, left: -20, bottom: 0 }}>
                   <defs>
                     <linearGradient id="tg" x1="0" y1="0" x2="0" y2="1">
                       <stop offset="5%"  stopColor={tokens.gold[400]} stopOpacity={0.3} />
@@ -304,12 +349,12 @@ export default function Dashboard() {
                   <XAxis dataKey="day" tick={{ fontSize: 11, fill: tokens.text.muted }} axisLine={false} tickLine={false} />
                   <YAxis tick={{ fontSize: 11, fill: tokens.text.muted }} axisLine={false} tickLine={false} />
                   <RechartsTooltip contentStyle={{ background: tokens.bg.raised, border: `1px solid ${tokens.border.default}`, borderRadius: 8, fontSize: 12 }} labelStyle={{ color: tokens.text.primary }} />
-                  <Area type="monotone" dataKey="tasks" stroke={tokens.gold[400]} strokeWidth={2} fill="url(#tg)" dot={false} name="Tasks" />
-                  <Area type="monotone" dataKey="focus" stroke={tokens.sage[400]} strokeWidth={2} fill="url(#fg)" dot={false} name="Focus hrs" />
+                  <Area type="monotone" dataKey="tasks" stroke={tokens.gold[400]} strokeWidth={2} fill="url(#tg)" dot={false} name="Completed" />
+                  <Area type="monotone" dataKey="created" stroke={tokens.sage[400]} strokeWidth={2} fill="url(#fg)" dot={false} name="Created" />
                 </AreaChart>
               </ResponsiveContainer>
               <Box sx={{ display: 'flex', gap: 3, mt: 1 }}>
-                {[{ color: tokens.gold[400], label: 'Tasks completed' }, { color: tokens.sage[400], label: 'Focus hours' }].map(({ color, label }) => (
+                {[{ color: tokens.gold[400], label: 'Tasks completed' }, { color: tokens.sage[400], label: 'Tasks created' }].map(({ color, label }) => (
                   <Box key={label} sx={{ display: 'flex', alignItems: 'center', gap: 0.75 }}>
                     <Box sx={{ width: 10, height: 2, borderRadius: 1, bgcolor: color }} />
                     <Typography variant="caption">{label}</Typography>
@@ -325,10 +370,10 @@ export default function Dashboard() {
           <SectionCard title="Life Balance">
             <Box sx={{ px: 2, pt: 1, pb: 2 }}>
               <Suspense fallback={<Box sx={{ height: 220, display: 'flex', alignItems: 'center', justifyContent: 'center' }}><Typography variant="caption" sx={{ color: tokens.text.muted }}>Loading 3D...</Typography></Box>}>
-                <LifeBalanceOrb data={LIFE_BALANCE} height={220} />
+                <LifeBalanceOrb data={lifeBalance} height={220} />
               </Suspense>
               <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 0.75, mt: 1 }}>
-                {LIFE_BALANCE.map((item, i) => (
+                {lifeBalance.map((item, i) => (
                   <WiseTooltip key={item.area} content={`${item.area}: ${item.value}%`}>
                     <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.5, cursor: 'default' }}>
                       <Box sx={{ width: 6, height: 6, borderRadius: '50%', bgcolor: AREA_COLORS[i] }} />
@@ -344,33 +389,47 @@ export default function Dashboard() {
         {/* Today's Tasks */}
         <Grid item xs={12} md={5} data-stagger>
           <SectionCard title="Today's Tasks" actionLabel="All tasks" onAction={() => navigate('/tasks')}>
+            {tasksLoading ? (
+              <Box sx={{ p: 2.5 }}>
+                {Array.from({ length: 3 }).map((_, i) => (
+                  <Skeleton key={i} variant="text" sx={{ mb: 1 }} height={28} />
+                ))}
+              </Box>
+            ) : todayTasks.length === 0 ? (
+              <Box sx={{ py: 4, textAlign: 'center' }}>
+                <Typography sx={{ fontSize: '0.83rem', color: tokens.text.muted }}>No tasks for today</Typography>
+              </Box>
+            ) : (
             <AnimatedList sx={{ py: 0.5 }}>
-              {TODAY_TASKS.map((task) => (
+              {todayTasks.map((task) => (
                 <Box key={task.id} sx={{
                   display: 'flex', alignItems: 'center', gap: 1.5,
                   px: 2.5, py: 1.25, cursor: 'pointer',
-                  transition: 'background 0.12s', opacity: task.done ? 0.5 : 1,
+                  transition: 'background 0.12s', opacity: task.status === 'done' ? 0.5 : 1,
                   '&:hover': { background: tokens.border.subtle },
                 }}>
-                  {task.done
+                  {task.status === 'done'
                     ? <CheckCircleOutlineRounded sx={{ fontSize: 16, color: tokens.status.success, flexShrink: 0 }} />
                     : <RadioButtonUncheckedRounded sx={{ fontSize: 16, color: tokens.text.muted, flexShrink: 0 }} />
                   }
                   <Typography sx={{
                     fontSize: '0.83rem', flex: 1, overflow: 'hidden',
-                    color: task.done ? tokens.text.muted : tokens.text.primary,
-                    textDecoration: task.done ? 'line-through' : 'none',
+                    color: task.status === 'done' ? tokens.text.muted : tokens.text.primary,
+                    textDecoration: task.status === 'done' ? 'line-through' : 'none',
                     whiteSpace: 'nowrap', textOverflow: 'ellipsis',
                   }}>
                     {task.title}
                   </Typography>
                   <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, flexShrink: 0 }}>
-                    <Chip label={task.area} size="small" sx={{ height: 18, fontSize: '0.65rem', opacity: 0.7 }} />
-                    <Box sx={{ width: 6, height: 6, borderRadius: '50%', bgcolor: PRIORITY_COLORS[task.priority] }} />
+                    {task.life_areas?.name && (
+                      <Chip label={task.life_areas.name} size="small" sx={{ height: 18, fontSize: '0.65rem', opacity: 0.7 }} />
+                    )}
+                    <Box sx={{ width: 6, height: 6, borderRadius: '50%', bgcolor: PRIORITY_COLORS[task.priority] ?? tokens.text.muted }} />
                   </Box>
                 </Box>
               ))}
             </AnimatedList>
+            )}
             <Box sx={{
               display: 'flex', alignItems: 'center', gap: 1,
               px: 2.5, py: 1.25, cursor: 'pointer', color: tokens.text.muted,
@@ -386,8 +445,19 @@ export default function Dashboard() {
         {/* Upcoming Events */}
         <Grid item xs={12} md={4} data-stagger>
           <SectionCard title="Upcoming Events" actionLabel="Calendar" onAction={() => navigate('/calendar')}>
+            {eventsLoading ? (
+              <Box sx={{ p: 2.5 }}>
+                {Array.from({ length: 2 }).map((_, i) => (
+                  <Skeleton key={i} variant="rounded" sx={{ mb: 1 }} height={52} />
+                ))}
+              </Box>
+            ) : upcomingEvents.length === 0 ? (
+              <Box sx={{ py: 4, textAlign: 'center' }}>
+                <Typography sx={{ fontSize: '0.83rem', color: tokens.text.muted }}>No upcoming events</Typography>
+              </Box>
+            ) : (
             <AnimatedList sx={{ p: 2.5, display: 'flex', flexDirection: 'column', gap: 1.5 }}>
-              {UPCOMING_EVENTS.map((event) => (
+              {upcomingEvents.map((event) => (
                 <SpringCard key={event.id}>
                   <Box sx={{
                     display: 'flex', gap: 1.5, p: 1.5, borderRadius: '10px',
@@ -412,37 +482,53 @@ export default function Dashboard() {
                 </SpringCard>
               ))}
             </AnimatedList>
+            )}
           </SectionCard>
         </Grid>
 
         {/* Active Agents */}
         <Grid item xs={12} md={3} data-stagger>
-          <SectionCard title="Active Agents" actionLabel="All agents" onAction={() => navigate('/agents')}>
+          <SectionCard title="Agents" actionLabel="All agents" onAction={() => navigate('/agents')}>
+            {agentsLoading ? (
+              <Box sx={{ p: 2.5 }}>
+                {Array.from({ length: 2 }).map((_, i) => (
+                  <Skeleton key={i} variant="rounded" sx={{ mb: 1 }} height={48} />
+                ))}
+              </Box>
+            ) : activeAgents.length === 0 ? (
+              <Box sx={{ py: 4, textAlign: 'center' }}>
+                <Typography sx={{ fontSize: '0.83rem', color: tokens.text.muted }}>No agents configured</Typography>
+              </Box>
+            ) : (
             <AnimatedList sx={{ p: 2.5, display: 'flex', flexDirection: 'column', gap: 1.5 }}>
-              {ACTIVE_AGENTS.map((agent) => (
+              {activeAgents.map((agent) => {
+                const status = agent.enabled === false ? 'disabled' : (agent.trigger_type === 'schedule' ? 'scheduled' : 'idle')
+                return (
                 <SpringCard key={agent.id}>
                   <Box sx={{
                     p: 1.5, borderRadius: '10px', background: tokens.bg.overlay,
                     border: `1px solid ${tokens.border.subtle}`, cursor: 'pointer',
                   }}>
                     <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, mb: 0.5 }}>
-                      <AgentPulse status={agent.status} size={8} />
+                      <AgentPulse status={status} size={8} />
                       <Typography sx={{ fontSize: '0.83rem', fontWeight: 500, color: tokens.text.primary, flex: 1 }}>
-                        {agent.name}
+                        {agent.emoji ?? '🤖'} {agent.name}
                       </Typography>
-                      <Chip label={agent.status} size="small" sx={{
+                      <Chip label={status} size="small" sx={{
                         height: 16, fontSize: '0.6rem', fontWeight: 600, border: 'none',
-                        bgcolor: alpha(agent.status === 'running' ? tokens.sage[400] : agent.status === 'scheduled' ? tokens.ice[400] : tokens.text.muted, 0.12),
-                        color: agent.status === 'running' ? tokens.sage[400] : agent.status === 'scheduled' ? tokens.ice[400] : tokens.text.muted,
+                        bgcolor: alpha(status === 'scheduled' ? tokens.ice[400] : tokens.text.muted, 0.12),
+                        color: status === 'scheduled' ? tokens.ice[400] : tokens.text.muted,
                       }} />
                     </Box>
                     <Typography variant="caption" sx={{ display: 'block', pl: 2 }}>
-                      {agent.lastRun}
+                      {agent.trigger_type === 'schedule' ? `Schedule: ${agent.schedule}` : 'Manual trigger'}
                     </Typography>
                   </Box>
                 </SpringCard>
-              ))}
+                )
+              })}
             </AnimatedList>
+            )}
           </SectionCard>
         </Grid>
 
