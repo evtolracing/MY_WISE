@@ -13,6 +13,7 @@ import { useUIStore } from '@/store/ui'
 import { tokens } from '@/theme'
 import { format } from 'date-fns'
 import NotificationsPanel from './NotificationsPanel'
+import WiseActionBar from '../wise/WiseActionBar'
 
 export default function Header() {
   const { user, profile } = useAuthStore()
@@ -76,58 +77,8 @@ export default function Header() {
           </Typography>
         </Box>
 
-        {/* ── Search / Command palette trigger ─────────────── */}
-        <Box
-          onClick={toggleCommandPalette}
-          sx={{
-            display: 'flex',
-            alignItems: 'center',
-            gap: 1,
-            px: 1.5,
-            py: 0.75,
-            borderRadius: '8px',
-            border: `1px solid ${tokens.border.default}`,
-            background: tokens.bg.overlay,
-            cursor: 'pointer',
-            transition: 'all 0.15s ease',
-            width: { xs: 120, sm: 220 },
-            '&:hover': {
-              borderColor: tokens.border.strong,
-              background: tokens.bg.raised,
-            },
-          }}
-        >
-          <SearchRounded sx={{ fontSize: 15, color: tokens.text.muted }} />
-          <Typography
-            sx={{
-              fontSize: '0.8rem',
-              color: tokens.text.muted,
-              flex: 1,
-              display: { xs: 'none', sm: 'block' },
-            }}
-          >
-            Search or ask WISE…
-          </Typography>
-          <Box
-            sx={{
-              display: { xs: 'none', md: 'flex' },
-              alignItems: 'center',
-              gap: 0.25,
-            }}
-          >
-            <Chip
-              label="⌘K"
-              size="small"
-              sx={{
-                height: 18,
-                fontSize: '0.68rem',
-                bgcolor: tokens.bg.raised,
-                border: `1px solid ${tokens.border.default}`,
-                '& .MuiChip-label': { px: 0.75 },
-              }}
-            />
-          </Box>
-        </Box>
+        {/* ── AI Action Bar ───────────────────────────── */}
+        <WiseActionBar />
 
         {/* ── Right actions ─────────────────────────────────── */}
         <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.5 }}>
