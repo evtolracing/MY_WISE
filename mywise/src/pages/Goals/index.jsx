@@ -17,6 +17,7 @@ import AnimatedList from '@/components/common/AnimatedList'
 import { SpringCounter, SpringProgress } from '@/components/common/SpringAnimations'
 import { useStaggerAnimation } from '@/lib/gsap'
 import { toast } from '@/components/common/WiseToaster'
+import DocumentUploadButton from '@/components/documents/DocumentUploadButton'
 
 const AREA_COLORS = {
   Work: tokens.gold[400], Health: tokens.sage[400],
@@ -85,9 +86,12 @@ export default function GoalsPage() {
           </Box>
         </Box>
 
-        <Button variant="contained" startIcon={<AddRounded />} size="small" onClick={openCreate}>
-          New Goal
-        </Button>
+        <Box sx={{ display: 'flex', gap: 1 }}>
+          <DocumentUploadButton />
+          <Button variant="contained" startIcon={<AddRounded />} size="small" onClick={openCreate}>
+            New Goal
+          </Button>
+        </Box>
       </Box>
 
       {/* Overall progress */}

@@ -26,6 +26,7 @@ import { VirtualList } from '@/components/common/VirtualList'
 import { SpringProgress } from '@/components/common/SpringAnimations'
 import { WiseTooltip } from '@/components/common/WiseTooltip'
 import { useStaggerAnimation } from '@/lib/gsap'
+import DocumentUploadButton from '@/components/documents/DocumentUploadButton'
 
 const PRIORITY_COLORS = {
   urgent: tokens.status.error,
@@ -208,6 +209,7 @@ export default function TasksPage() {
             <ToggleButton value="kanban"><WiseTooltip content="Kanban view"><ViewKanbanRounded sx={{ fontSize: 18 }} /></WiseTooltip></ToggleButton>
           </ToggleButtonGroup>
 
+          <DocumentUploadButton />
           <Button variant="contained" startIcon={<AddRounded />} size="small" onClick={openCreate}>
             New Task
           </Button>
