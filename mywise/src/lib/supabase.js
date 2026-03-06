@@ -138,13 +138,15 @@ export const db = {
       supabase
         .from('conversations')
         .select('*')
-        .order('created_at', { ascending: false }),
+        .order('updated_at', { ascending: false }),
     get: (id) =>
       supabase.from('conversations').select('*').eq('id', id).single(),
     create: (data) =>
       supabase.from('conversations').insert(data).select().single(),
     update: (id, data) =>
       supabase.from('conversations').update(data).eq('id', id).select().single(),
+    delete: (id) =>
+      supabase.from('conversations').delete().eq('id', id),
   },
 
   // Messages

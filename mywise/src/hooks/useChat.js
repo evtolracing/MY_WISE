@@ -78,6 +78,7 @@ export function useChat(conversationId = null) {
     const title = firstMessage.slice(0, 60) + (firstMessage.length > 60 ? '…' : '')
 
     const { data } = await db.conversations.create({
+      user_id: user.id,
       title,
       model: 'claude-opus-4-6',
     })
@@ -95,6 +96,7 @@ export function useChat(conversationId = null) {
     if (!convId || !user) return null
     const { data } = await db.messages.create({
       conversation_id: convId,
+      user_id:         user.id,
       role,
       content,
       metadata,

@@ -1,14 +1,13 @@
 import { useState } from 'react'
 import {
   Box, Typography, IconButton, TextField, InputAdornment,
-  alpha, Chip, Tooltip,
+  alpha, Tooltip,
 } from '@mui/material'
 import {
   AddRounded, SearchRounded, ChatRounded, DeleteRounded,
-  PushPinRounded, MoreHorizRounded,
 } from '@mui/icons-material'
 import { motion, AnimatePresence } from 'framer-motion'
-import { useQuery } from '@tanstack/react-query'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { db } from '@/lib/supabase'
 import { tokens } from '@/theme'
 import { formatDistanceToNow } from 'date-fns'
@@ -17,6 +16,7 @@ import * as ScrollArea from '@radix-ui/react-scroll-area'
 
 export default function ConversationSidebar({ activeId, onSelect, onNew }) {
   const [search, setSearch] = useState('')
+  const qc = useQueryClient()
 
   const { data: conversations = [], isLoading } = useQuery({
     queryKey: ['conversations'],
@@ -25,6 +25,13 @@ export default function ConversationSidebar({ activeId, onSelect, onNew }) {
       return data ?? []
     },
   })
+
+  const handleDelete = async (e, id) => {
+    e.stopPropagation()
+    await db.conversations.delete(id)
+    qc.invalidateQueries({ queryKey: ['conversations'] })
+    if (id === activeId) onNew()
+  }
 
   const filtered = conversations.filter((c) =>
     c.title?.toLowerCase().includes(search.toLowerCase())
@@ -98,6 +105,7 @@ export default function ConversationSidebar({ activeId, onSelect, onNew }) {
                   conv={conv}
                   active={conv.id === activeId}
                   onSelect={() => onSelect(conv.id)}
+                  onDelete={(e) => handleDelete(e, conv.id)}
                 />
               ))
             )}
@@ -111,13 +119,17 @@ export default function ConversationSidebar({ activeId, onSelect, onNew }) {
   )
 }
 
-function ConvItem({ conv, active, onSelect }) {
+function ConvItem({ conv, active, onSelect, onDelete }) {
+  const [hovered, setHovered] = useState(false)
   return (
     <Box
       onClick={onSelect}
+      onMouseEnter={() => setHovered(true)}
+      onMouseLeave={() => setHovered(false)}
       sx={{
         px: 1.5, py: 1.25, mb: 0.25, borderRadius: '8px',
         cursor: 'pointer', transition: 'background 0.12s',
+        position: 'relative',
         background: active ? alpha(tokens.gold[400], 0.1) : 'transparent',
         border: `1px solid ${active ? alpha(tokens.gold[400], 0.2) : 'transparent'}`,
         '&:hover': { background: active ? alpha(tokens.gold[400], 0.1) : tokens.border.subtle },
@@ -132,12 +144,28 @@ function ConvItem({ conv, active, onSelect }) {
         WebkitBoxOrient: 'vertical',
         lineHeight: 1.35,
         mb: 0.4,
+        pr: hovered ? 2.5 : 0,
       }}>
         {conv.title || 'New Conversation'}
       </Typography>
       <Typography variant="caption">
         {formatDistanceToNow(new Date(conv.updated_at || conv.created_at), { addSuffix: true })}
       </Typography>
+      {hovered && (
+        <Tooltip title="Delete conversation">
+          <IconButton
+            size="small"
+            onClick={onDelete}
+            sx={{
+              position: 'absolute', top: 6, right: 4,
+              color: tokens.text.muted, p: 0.25,
+              '&:hover': { color: tokens.status.error },
+            }}
+          >
+            <DeleteRounded sx={{ fontSize: 13 }} />
+          </IconButton>
+        </Tooltip>
+      )}
     </Box>
   )
 }
