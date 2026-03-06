@@ -39,153 +39,139 @@ export function useChat(conversationId = null) {
   const queryClient       = useQueryClient()
 
   const [messages, setMessages]             = useState([])
-  const [streaming, setStreaming]           = useState(false)
-  const [activeTools, setActiveTools]       = useState([])  // tools currently running
-  const [currentConvId, setCurrentConvId]   = useState(conversationId)
+  const [streaming, setStreaming]            = useState(false)
+  const [activeTools, setActiveTools]        = useState([])
+  const [currentConvId, setCurrentConvId]    = useState(conversationId)
   const [loading, setLoading]               = useState(false)
-  const abortRef = useRef(null)
+  const abortRef     = useRef(null)
+  const messagesRef  = useRef(messages)      // avoid stale closure in sendMessage
+  const toolsRef     = useRef([])            // track tools used during a single response
+
+  // Keep messagesRef in sync without re-creating sendMessage
+  useEffect(() => { messagesRef.current = messages }, [messages])
 
   // ── Load existing conversation messages ──────────────────────────────────
-  useEffect(() => {
-    if (!currentConvId) return
-    loadMessages(currentConvId)
-  }, [currentConvId])
-
   const loadMessages = useCallback(async (convId) => {
+    if (!convId) return
     setLoading(true)
     try {
-      const { data } = await db.messages.list(convId)
-      if (data) {
-        setMessages(data.map((m) => ({
+      const { data, error } = await db.messages.list(convId)
+      if (error) {
+        console.error('[useChat] loadMessages error:', error)
+        toast.error('Failed to load messages')
+        return
+      }
+      setMessages(
+        (data ?? []).map((m) => ({
           id:        m.id,
           role:      m.role,
           content:   m.content,
           createdAt: m.created_at,
           metadata:  m.metadata,
           status:    'done',
-        })))
-      }
+        }))
+      )
+    } catch (err) {
+      console.error('[useChat] loadMessages exception:', err)
     } finally {
       setLoading(false)
     }
   }, [])
 
-  // ── Create or get conversation ────────────────────────────────────────────
-  const ensureConversation = useCallback(async (firstMessage) => {
-    if (currentConvId) return currentConvId
-
-    // Auto-title from first message (truncated)
-    const title = firstMessage.slice(0, 60) + (firstMessage.length > 60 ? '…' : '')
-
-    const { data } = await db.conversations.create({
-      user_id: user.id,
-      title,
-      model: 'claude-opus-4-6',
-    })
-
-    if (data) {
-      setCurrentConvId(data.id)
-      queryClient.invalidateQueries({ queryKey: ['conversations'] })
-      return data.id
-    }
-    return null
-  }, [currentConvId, queryClient])
-
-  // ── Save message to Supabase ──────────────────────────────────────────────
-  const saveMessage = useCallback(async (convId, role, content, metadata = {}) => {
-    if (!convId || !user) return null
-    const { data } = await db.messages.create({
-      conversation_id: convId,
-      user_id:         user.id,
-      role,
-      content,
-      metadata,
-    })
-    return data
-  }, [user])
+  useEffect(() => {
+    if (!currentConvId) return
+    loadMessages(currentConvId)
+  }, [currentConvId, loadMessages])
 
   // ── Send message ──────────────────────────────────────────────────────────
   const sendMessage = useCallback(async (userText) => {
-    if (!userText.trim() || streaming || !user || !session) return
+    if (!userText.trim() || streaming) return
+    // Read latest auth directly from store to avoid stale closures
+    const { user: u, session: s } = useAuthStore.getState()
+    if (!u || !s) { toast.error('Please sign in first'); return }
 
     // Abort any existing stream
     abortRef.current?.abort()
     abortRef.current = new AbortController()
 
-    const userMsgId = makeId()
-
-    // Optimistically add user message
-    setMessages((prev) => [
-      ...prev,
-      {
-        id:        userMsgId,
-        role:      'user',
-        content:   userText,
-        createdAt: new Date().toISOString(),
-        status:    'done',
-      },
-    ])
-
-    // Add streaming placeholder for assistant
+    const userMsgId      = makeId()
     const assistantMsgId = makeId()
+
+    // Optimistically add user message + streaming placeholder
     setMessages((prev) => [
       ...prev,
-      {
-        id:        assistantMsgId,
-        role:      'assistant',
-        content:   '',
-        createdAt: new Date().toISOString(),
-        status:    'streaming',
-      },
+      { id: userMsgId,      role: 'user',      content: userText, createdAt: new Date().toISOString(), status: 'done' },
+      { id: assistantMsgId, role: 'assistant',  content: '',       createdAt: new Date().toISOString(), status: 'streaming' },
     ])
 
     setStreaming(true)
     setActiveTools([])
+    toolsRef.current = []
+
+    let convId = currentConvId
 
     try {
-      // Ensure conversation exists
-      const convId = await ensureConversation(userText)
+      // ── Ensure conversation exists ──────────────────────────────────────
+      if (!convId) {
+        const title = userText.slice(0, 60) + (userText.length > 60 ? '…' : '')
+        const { data: conv, error: convErr } = await db.conversations.create({
+          user_id: u.id,
+          title,
+          model: 'claude-opus-4-6',
+        })
+        if (convErr || !conv) throw new Error(convErr?.message ?? 'Failed to create conversation')
+        convId = conv.id
+        setCurrentConvId(convId)
+        queryClient.invalidateQueries({ queryKey: ['conversations'] })
+      }
 
-      // Persist user message
-      await saveMessage(convId, 'user', userText)
+      // ── Persist user message ────────────────────────────────────────────
+      const { error: msgErr } = await db.messages.create({
+        conversation_id: convId,
+        user_id:         u.id,
+        role:            'user',
+        content:         userText,
+      })
+      if (msgErr) console.error('[useChat] save user msg error:', msgErr)
 
-      // Build context for WISE
-      const context = await buildContext(user.id)
+      // ── Build context + history ─────────────────────────────────────────
+      const context = await buildContext(u.id)
 
-      // Build message history for API (only role + content)
-      const apiMessages = messages
+      // Use ref to get current messages without stale closure
+      const apiMessages = messagesRef.current
         .filter((m) => m.role === 'user' || m.role === 'assistant')
         .filter((m) => m.content?.trim())
         .map((m) => ({ role: m.role, content: m.content }))
-        .concat([{ role: 'user', content: userText }])
+      // The current message is already in messagesRef via the setMessages above,
+      // but there may be a race. Ensure it's included:
+      if (!apiMessages.length || apiMessages[apiMessages.length - 1].content !== userText) {
+        apiMessages.push({ role: 'user', content: userText })
+      }
 
-      // Ensure we have a fresh access token
+      // ── Fresh auth token ────────────────────────────────────────────────
       const { data: { session: freshSession } } = await supabase.auth.getSession()
-      const token = freshSession?.access_token || session?.access_token
+      const token = freshSession?.access_token || s.access_token
 
-      // Call edge function with SSE streaming
+      // ── Call edge function ──────────────────────────────────────────────
       const response = await fetch(
         `${import.meta.env.VITE_SUPABASE_URL}/functions/v1/chat`,
         {
-          method: 'POST',
+          method:  'POST',
           headers: {
             'Content-Type':  'application/json',
             'Authorization': `Bearer ${token}`,
           },
-          body: JSON.stringify({
-            messages:       apiMessages,
-            context,
-            conversationId: convId,
-          }),
+          body: JSON.stringify({ messages: apiMessages, context, conversationId: convId }),
           signal: abortRef.current.signal,
         }
       )
 
       if (!response.ok) {
-        throw new Error(`Edge function error: ${response.status}`)
+        const body = await response.text().catch(() => '')
+        throw new Error(`Edge function ${response.status}: ${body || response.statusText}`)
       }
 
-      // ── Parse SSE stream ─────────────────────────────────────────────────
+      // ── Parse SSE stream ────────────────────────────────────────────────
       const reader   = response.body.getReader()
       const decoder  = new TextDecoder()
       let   buffer   = ''
@@ -212,50 +198,32 @@ export function useChat(conversationId = null) {
               fullText += event.delta
               setMessages((prev) =>
                 prev.map((m) =>
-                  m.id === assistantMsgId
-                    ? { ...m, content: fullText, status: 'streaming' }
-                    : m
+                  m.id === assistantMsgId ? { ...m, content: fullText, status: 'streaming' } : m
                 )
               )
               break
 
             case 'tool_start':
+              toolsRef.current.push(event.name)
               setActiveTools((prev) => [...prev, { name: event.name, id: event.id, status: 'running' }])
               break
 
             case 'tool_result':
               setActiveTools((prev) =>
-                prev.map((t) =>
-                  t.name === event.name ? { ...t, status: 'done', result: event.result } : t
-                )
+                prev.map((t) => t.name === event.name ? { ...t, status: 'done', result: event.result } : t)
               )
-              // Invalidate relevant queries so UI updates
-              if (event.name === 'create_task' || event.name === 'get_tasks') {
+              if (event.name === 'create_task' || event.name === 'get_tasks')
                 queryClient.invalidateQueries({ queryKey: ['tasks'] })
-              }
-              if (event.name === 'create_event' || event.name === 'get_events') {
+              if (event.name === 'create_event' || event.name === 'get_events')
                 queryClient.invalidateQueries({ queryKey: ['events'] })
-              }
-              if (event.name === 'create_journal_entry') {
+              if (event.name === 'create_journal_entry')
                 queryClient.invalidateQueries({ queryKey: ['journal'] })
-              }
               break
 
             case 'done':
               setMessages((prev) =>
-                prev.map((m) =>
-                  m.id === assistantMsgId
-                    ? { ...m, status: 'done' }
-                    : m
-                )
+                prev.map((m) => m.id === assistantMsgId ? { ...m, status: 'done' } : m)
               )
-              // Persist final assistant message
-              await saveMessage(convId, 'assistant', fullText, {
-                tools_used: activeTools.map((t) => t.name),
-              })
-              // Update conversation timestamp
-              await db.conversations.update(convId, { updated_at: new Date().toISOString() })
-              queryClient.invalidateQueries({ queryKey: ['conversations'] })
               break
 
             case 'error':
@@ -263,26 +231,34 @@ export function useChat(conversationId = null) {
           }
         }
       }
+
+      // ── Persist assistant reply (after stream completes) ────────────────
+      if (fullText) {
+        const { error: aErr } = await db.messages.create({
+          conversation_id: convId,
+          user_id:         u.id,
+          role:            'assistant',
+          content:         fullText,
+          metadata:        { tools_used: toolsRef.current },
+        })
+        if (aErr) console.error('[useChat] save assistant msg error:', aErr)
+      }
+      await db.conversations.update(convId, { updated_at: new Date().toISOString() })
+      queryClient.invalidateQueries({ queryKey: ['conversations'] })
+
     } catch (err) {
       if (err.name === 'AbortError') {
-        // User cancelled — clean up streaming message
         setMessages((prev) =>
-          prev.map((m) =>
-            m.id === assistantMsgId ? { ...m, status: 'done' } : m
-          )
+          prev.map((m) => m.id === assistantMsgId ? { ...m, status: 'done' } : m)
         )
         return
       }
 
-      console.error('Chat error:', err)
+      console.error('[useChat] sendMessage error:', err)
       setMessages((prev) =>
         prev.map((m) =>
           m.id === assistantMsgId
-            ? {
-                ...m,
-                content: `Something went wrong: ${err.message}. Please try again.`,
-                status:  'error',
-              }
+            ? { ...m, content: `Something went wrong: ${err.message}. Please try again.`, status: 'error' }
             : m
         )
       )
@@ -291,7 +267,7 @@ export function useChat(conversationId = null) {
       setStreaming(false)
       setActiveTools([])
     }
-  }, [streaming, user, session, messages, ensureConversation, saveMessage, queryClient])
+  }, [streaming, currentConvId, queryClient])
 
   // ── Stop generation ───────────────────────────────────────────────────────
   const stopStreaming = useCallback(() => {
@@ -299,7 +275,7 @@ export function useChat(conversationId = null) {
     setStreaming(false)
   }, [])
 
-  // ── Clear / new conversation ──────────────────────────────────────────────
+  // ── New conversation ──────────────────────────────────────────────────────
   const newConversation = useCallback(() => {
     abortRef.current?.abort()
     setMessages([])
@@ -307,6 +283,17 @@ export function useChat(conversationId = null) {
     setStreaming(false)
     setActiveTools([])
   }, [])
+
+  // ── Load / switch conversation ────────────────────────────────────────────
+  const loadConversation = useCallback((id) => {
+    if (id === currentConvId) {
+      // Re-load even if same id (user may want to refresh)
+      loadMessages(id)
+    } else {
+      setMessages([])
+      setCurrentConvId(id)
+    }
+  }, [currentConvId, loadMessages])
 
   return {
     messages,
@@ -317,6 +304,6 @@ export function useChat(conversationId = null) {
     sendMessage,
     stopStreaming,
     newConversation,
-    loadConversation: (id) => { setCurrentConvId(id); setMessages([]) },
+    loadConversation,
   }
 }
