@@ -118,7 +118,34 @@ async function executeTool(name, input, supabase) {
       return { success: true, event: data }
     }
     case 'search_web': {
-      return { results: `Web search for "${input.query}" — add BRAVE_SEARCH_API_KEY to enable live results.` }
+      const braveKey = Deno.env.get('BRAVE_SEARCH_API_KEY')
+      if (!braveKey) {
+        return { success: false, error: 'BRAVE_SEARCH_API_KEY not configured.' }
+      }
+      try {
+        const searchUrl = new URL('https://api.search.brave.com/res/v1/web/search')
+        searchUrl.searchParams.set('q', input.query)
+        searchUrl.searchParams.set('count', '5')
+        searchUrl.searchParams.set('text_decorations', 'false')
+
+        const res = await fetch(searchUrl.toString(), {
+          headers: {
+            'Accept': 'application/json',
+            'Accept-Encoding': 'gzip',
+            'X-Subscription-Token': braveKey,
+          },
+        })
+
+        if (!res.ok) return { success: false, error: `Brave API ${res.status}` }
+
+        const data = await res.json()
+        const results = (data.web?.results ?? []).slice(0, 5).map((r: any) => ({
+          title: r.title, url: r.url, description: r.description,
+        }))
+        return { success: true, query: input.query, results, count: results.length }
+      } catch (err) {
+        return { success: false, error: err.message }
+      }
     }
     case 'send_notification': {
       const { data, error } = await supabase.from('notifications').insert({

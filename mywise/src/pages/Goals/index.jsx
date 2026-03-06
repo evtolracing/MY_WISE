@@ -33,7 +33,7 @@ export default function GoalsPage() {
   const [generatingId, setGeneratingId] = useState(null)
 
   const {
-    goals, isLoading,
+    goals, isLoading, isError, error,
     createGoal, updateGoal, deleteGoal,
     toggleMilestone, addMilestone, generateMilestones,
   } = useGoals({ status: statusFilter !== 'all' ? statusFilter : undefined })
@@ -159,7 +159,20 @@ export default function GoalsPage() {
       </Box>
 
       {/* Goal grid */}
-      {isLoading ? (
+      {isError ? (
+        <Box sx={{ py: 10, textAlign: 'center' }}>
+          <TrackChangesRounded sx={{ fontSize: 48, color: tokens.status.error, opacity: 0.35, mb: 2 }} />
+          <Typography sx={{ color: tokens.status.error, mb: 1, fontWeight: 600 }}>
+            Failed to load goals
+          </Typography>
+          <Typography sx={{ color: tokens.text.muted, fontSize: '0.85rem', mb: 2 }}>
+            {error?.message ?? 'Unknown error'}
+          </Typography>
+          <Button variant="outlined" onClick={() => window.location.reload()}>
+            Reload Page
+          </Button>
+        </Box>
+      ) : isLoading ? (
         <Grid container spacing={2}>
           {Array.from({ length: 4 }).map((_, i) => (
             <Grid item xs={12} md={6} key={i}>

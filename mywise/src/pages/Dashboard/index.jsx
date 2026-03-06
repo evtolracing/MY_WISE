@@ -38,7 +38,7 @@ const PRIORITY_COLORS = {
 
 const AREA_COLORS = ['#D4AF52','#4A8870','#2E94C4','#E8A93C','#E05F5F','#9B8EFF']
 
-function StatCard({ icon: Icon, label, value, sub, color, trend, delay = 0 }) {
+function StatCard({ icon: Icon, label, value, sub, color, trend, delay = 0, onClick }) {
   const cardRef = useRef(null)
   useEffect(() => {
     if (!cardRef.current) return
@@ -53,8 +53,11 @@ function StatCard({ icon: Icon, label, value, sub, color, trend, delay = 0 }) {
 
   return (
     <SpringCard sx={{ height: '100%' }}>
-      <Card ref={cardRef} sx={{
+      <Card ref={cardRef} onClick={onClick} sx={{
         height: '100%', position: 'relative', overflow: 'hidden', opacity: 0,
+        cursor: onClick ? 'pointer' : 'default',
+        transition: 'border-color 0.15s, box-shadow 0.15s',
+        '&:hover': onClick ? { borderColor: alpha(color, 0.4), boxShadow: `0 0 24px ${alpha(color, 0.08)}` } : {},
         '&::after': {
           content: '""', position: 'absolute', top: 0, left: 0, right: 0, height: 2,
           background: `linear-gradient(90deg, transparent, ${alpha(color, 0.9)}, transparent)`,
@@ -296,11 +299,11 @@ export default function Dashboard() {
             </Typography>
             <Typography sx={{ fontSize: '0.8rem', color: tokens.text.secondary }}>
               You have{' '}
-              <Box component="span" sx={{ color: tokens.gold[400], fontWeight: 600 }}>{(tasks ?? []).length} tasks</Box>{' '}
+              <Box component="span" onClick={() => navigate('/tasks')} sx={{ color: tokens.gold[400], fontWeight: 600, cursor: 'pointer', '&:hover': { textDecoration: 'underline' } }}>{(tasks ?? []).length} tasks</Box>{' '}
               and{' '}
-              <Box component="span" sx={{ color: tokens.sage[400], fontWeight: 600 }}>{activeGoals.length} active goals</Box>.
+              <Box component="span" onClick={() => navigate('/goals')} sx={{ color: tokens.sage[400], fontWeight: 600, cursor: 'pointer', '&:hover': { textDecoration: 'underline' } }}>{activeGoals.length} active goals</Box>.
               {overdueTasks > 0 && (
-                <>{' '}<Box component="span" sx={{ color: tokens.status.error, fontWeight: 600 }}>{overdueTasks} overdue</Box> — consider prioritizing those.</>
+                <>{' '}<Box component="span" onClick={() => navigate('/tasks')} sx={{ color: tokens.status.error, fontWeight: 600, cursor: 'pointer', '&:hover': { textDecoration: 'underline' } }}>{overdueTasks} overdue</Box> — consider prioritizing those.</>
               )}
               {overdueTasks === 0 && ' Everything is on track!'}
             </Typography>
@@ -316,10 +319,10 @@ export default function Dashboard() {
       {/* Stat cards */}
       <Grid container spacing={2} sx={{ mb: 3 }}>
         {[
-          { icon: TaskAltRounded,     label: 'Tasks',              value: String((tasks ?? []).length), sub: overdueTasks > 0 ? `${overdueTasks} overdue` : 'All on track',  color: tokens.gold[400],      delay: 0.0  },
-          { icon: TrackChangesRounded,label: 'Active Goals',       value: String(activeGoals.length),   sub: nearComplete > 0 ? `${nearComplete} near completion` : '',       color: tokens.sage[400],      delay: 0.07 },
-          { icon: SmartToyRounded,    label: 'Agents',             value: String(activeAgents.length),  sub: `${activeAgents.length} configured`,                             color: tokens.ice[400],       delay: 0.14 },
-          { icon: CalendarTodayRounded,label: 'Upcoming Events',   value: String(upcomingEvents.length),sub: upcomingEvents.length > 0 ? `Next: ${upcomingEvents[0]?.title?.slice(0, 20) ?? ''}` : 'None scheduled', color: tokens.status.success, delay: 0.21 },
+          { icon: TaskAltRounded,     label: 'Tasks',              value: String((tasks ?? []).length), sub: overdueTasks > 0 ? `${overdueTasks} overdue` : 'All on track',  color: tokens.gold[400],      delay: 0.0,  onClick: () => navigate('/tasks')  },
+          { icon: TrackChangesRounded,label: 'Active Goals',       value: String(activeGoals.length),   sub: nearComplete > 0 ? `${nearComplete} near completion` : '',       color: tokens.sage[400],      delay: 0.07, onClick: () => navigate('/goals')  },
+          { icon: SmartToyRounded,    label: 'Agents',             value: String(activeAgents.length),  sub: `${activeAgents.length} configured`,                             color: tokens.ice[400],       delay: 0.14, onClick: () => navigate('/agents') },
+          { icon: CalendarTodayRounded,label: 'Upcoming Events',   value: String(upcomingEvents.length),sub: upcomingEvents.length > 0 ? `Next: ${upcomingEvents[0]?.title?.slice(0, 20) ?? ''}` : 'None scheduled', color: tokens.status.success, delay: 0.21, onClick: () => navigate('/calendar') },
         ].map((stat) => (
           <Grid item xs={6} md={3} key={stat.label}>
             <StatCard {...stat} />
@@ -402,7 +405,7 @@ export default function Dashboard() {
             ) : (
             <AnimatedList sx={{ py: 0.5 }}>
               {todayTasks.map((task) => (
-                <Box key={task.id} sx={{
+                <Box key={task.id} onClick={() => navigate('/tasks')} sx={{
                   display: 'flex', alignItems: 'center', gap: 1.5,
                   px: 2.5, py: 1.25, cursor: 'pointer',
                   transition: 'background 0.12s', opacity: task.status === 'done' ? 0.5 : 1,
@@ -430,7 +433,7 @@ export default function Dashboard() {
               ))}
             </AnimatedList>
             )}
-            <Box sx={{
+            <Box onClick={() => navigate('/tasks')} sx={{
               display: 'flex', alignItems: 'center', gap: 1,
               px: 2.5, py: 1.25, cursor: 'pointer', color: tokens.text.muted,
               '&:hover': { color: tokens.gold[400], background: tokens.border.subtle },
@@ -459,9 +462,11 @@ export default function Dashboard() {
             <AnimatedList sx={{ p: 2.5, display: 'flex', flexDirection: 'column', gap: 1.5 }}>
               {upcomingEvents.map((event) => (
                 <SpringCard key={event.id}>
-                  <Box sx={{
+                  <Box onClick={() => navigate('/calendar')} sx={{
                     display: 'flex', gap: 1.5, p: 1.5, borderRadius: '10px',
                     background: tokens.bg.overlay, border: `1px solid ${tokens.border.subtle}`, cursor: 'pointer',
+                    transition: 'border-color 0.15s',
+                    '&:hover': { borderColor: alpha(tokens.ice[400], 0.35) },
                   }}>
                     <Box sx={{
                       width: 36, height: 36, borderRadius: '8px', flexShrink: 0,
@@ -505,9 +510,11 @@ export default function Dashboard() {
                 const status = agent.enabled === false ? 'disabled' : (agent.trigger_type === 'schedule' ? 'scheduled' : 'idle')
                 return (
                 <SpringCard key={agent.id}>
-                  <Box sx={{
+                  <Box onClick={() => navigate('/agents')} sx={{
                     p: 1.5, borderRadius: '10px', background: tokens.bg.overlay,
                     border: `1px solid ${tokens.border.subtle}`, cursor: 'pointer',
+                    transition: 'border-color 0.15s',
+                    '&:hover': { borderColor: alpha(tokens.ice[400], 0.35) },
                   }}>
                     <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, mb: 0.5 }}>
                       <AgentPulse status={status} size={8} />

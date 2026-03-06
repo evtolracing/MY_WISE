@@ -279,29 +279,62 @@ async function executeTool(toolName, toolInput, supabaseClient) {
 
     case 'set_reminder': {
       const { data, error } = await supabaseClient
-        .from('notifications')
+        .from('reminders')
         .insert({
-          type:       'reminder',
-          title:      'Reminder',
-          body:       toolInput.message,
-          read:       false,
+          message:    toolInput.message,
+          remind_at:  toolInput.remind_at,
+          channel:    toolInput.channel || 'notification',
+          status:     'pending',
           source:     'wise_ai',
-          metadata:   { remind_at: toolInput.remind_at, channel: toolInput.channel || 'notification' },
         })
         .select()
         .single()
 
       if (error) return { success: false, error: error.message }
-      return { success: true, message: `Reminder set for ${toolInput.remind_at}: "${toolInput.message}"` }
+      return { success: true, message: `Reminder scheduled for ${toolInput.remind_at}: "${toolInput.message}"` }
     }
 
     case 'search_web': {
-      // In production: integrate with Brave/Tavily search API
-      // For now returns a structured placeholder
-      return {
-        success: true,
-        results: `Web search for "${toolInput.query}" — integrate Brave Search or Tavily API in your Supabase secrets for live results.`,
-        note: 'Add BRAVE_SEARCH_API_KEY to Supabase secrets and implement fetch here.',
+      const braveKey = Deno.env.get('BRAVE_SEARCH_API_KEY')
+      if (!braveKey) {
+        return {
+          success: false,
+          error: 'Web search is not configured. Add BRAVE_SEARCH_API_KEY to Supabase secrets.',
+        }
+      }
+      try {
+        const searchUrl = new URL('https://api.search.brave.com/res/v1/web/search')
+        searchUrl.searchParams.set('q', toolInput.query)
+        searchUrl.searchParams.set('count', '5')
+        searchUrl.searchParams.set('text_decorations', 'false')
+
+        const res = await fetch(searchUrl.toString(), {
+          headers: {
+            'Accept': 'application/json',
+            'Accept-Encoding': 'gzip',
+            'X-Subscription-Token': braveKey,
+          },
+        })
+
+        if (!res.ok) {
+          return { success: false, error: `Brave API ${res.status}: ${res.statusText}` }
+        }
+
+        const data = await res.json()
+        const results = (data.web?.results ?? []).slice(0, 5).map((r: any) => ({
+          title:       r.title,
+          url:         r.url,
+          description: r.description,
+        }))
+
+        return {
+          success: true,
+          query:   toolInput.query,
+          results,
+          count:   results.length,
+        }
+      } catch (err) {
+        return { success: false, error: `Search failed: ${err.message}` }
       }
     }
 

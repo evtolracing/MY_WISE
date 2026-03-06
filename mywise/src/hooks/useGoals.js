@@ -29,7 +29,10 @@ export function useGoals(filters = {}) {
       if (filters.status) q = q.eq('status', filters.status)
 
       const { data, error } = await q
-      if (error) throw error
+      if (error) {
+        console.error('[useGoals] query error:', error)
+        throw error
+      }
       return (data ?? []).map((g) => ({
         ...g,
         milestones: (g.milestones ?? []).sort((a, b) => a.sort_order - b.sort_order),
@@ -37,6 +40,7 @@ export function useGoals(filters = {}) {
     },
     enabled: !!user,
     staleTime: 30_000,
+    retry: 2,
   })
 
   // ── Create goal ─────────────────────────────────────────────────────────
@@ -149,7 +153,7 @@ export function useGoals(filters = {}) {
 
       const { data, error } = await supabase
         .from('goal_milestones')
-        .insert({ goal_id: goalId, title, sort_order: nextOrder })
+        .insert({ goal_id: goalId, user_id: user.id, title, sort_order: nextOrder })
         .select()
         .single()
       if (error) throw error
@@ -204,7 +208,7 @@ export function useGoals(filters = {}) {
       // Delete old milestones and insert new ones
       await supabase.from('goal_milestones').delete().eq('goal_id', goalId)
       const { error } = await supabase.from('goal_milestones').insert(
-        titles.map((title, i) => ({ goal_id: goalId, title, sort_order: i }))
+        titles.map((title, i) => ({ goal_id: goalId, user_id: user.id, title, sort_order: i }))
       )
       if (error) throw error
       return titles
@@ -219,6 +223,8 @@ export function useGoals(filters = {}) {
   return {
     goals:              query.data ?? [],
     isLoading:          query.isLoading,
+    isError:            query.isError,
+    error:              query.error,
     createGoal:         createGoal.mutate,
     updateGoal:         updateGoal.mutate,
     deleteGoal:         deleteGoal.mutate,

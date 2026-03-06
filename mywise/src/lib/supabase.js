@@ -9,12 +9,19 @@ if (!supabaseUrl || !supabaseAnonKey) {
   )
 }
 
+// Build the client once per JS context. During Vite HMR the module can
+// re-execute, but we intentionally re-create the client so config changes
+// (like the lock function) always take effect.
 export const supabase = createClient(supabaseUrl, supabaseAnonKey, {
   auth: {
     persistSession: true,
     autoRefreshToken: true,
     detectSessionInUrl: true,
     flowType: 'implicit',
+    // Bypass navigator.locks to avoid "this.lock is not a function" in
+    // environments where it's unavailable or flaky (React Strict Mode, etc.)
+    lock: async (_name, _acquireTimeout, fn) => fn(),
+    storageKey: `sb-${new URL(supabaseUrl).hostname.split('.')[0]}-auth-token`,
   },
   realtime: {
     params: {

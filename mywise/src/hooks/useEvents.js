@@ -2,13 +2,24 @@ import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { supabase } from '@/lib/supabase'
 import { useAuthStore } from '@/store/auth'
 import { toast } from '@/components/common/WiseToaster'
-import { startOfMonth, endOfMonth, startOfWeek, endOfWeek, addMonths, subMonths } from 'date-fns'
+import { startOfMonth, endOfMonth, startOfWeek, endOfWeek, addMonths, subMonths, format as fmtDate } from 'date-fns'
 
 export const eventKeys = {
   all:    ['events'],
   range:  (start, end) => ['events', 'range', start, end],
   detail: (id) => ['events', 'detail', id],
 }
+
+// ─── Calendar-item type markers ──────────────────────────────────────────────
+export const CAL_TYPES = {
+  event: 'event',
+  task:  'task',
+  goal:  'goal',
+}
+
+// Colours used for task / goal pills when no life-area colour exists
+const TASK_COLOR = '#5EB8E8'   // ice-blue
+const GOAL_COLOR = '#E8A93C'   // amber
 
 // ─── Fetch events for a date range ───────────────────────────────────────────
 async function fetchEvents(rangeStart, rangeEnd) {
@@ -21,6 +32,97 @@ async function fetchEvents(rangeStart, rangeEnd) {
 
   if (error) throw error
   return data ?? []
+}
+
+// ─── Fetch tasks with a due_date / scheduled_at in range ─────────────────────
+async function fetchTasksForRange(rangeStart, rangeEnd) {
+  const startStr = fmtDate(rangeStart, 'yyyy-MM-dd')
+  const endStr   = fmtDate(rangeEnd, 'yyyy-MM-dd')
+
+  // Fetch tasks with due_date OR scheduled_at in range
+  const [byDue, byScheduled] = await Promise.all([
+    supabase
+      .from('tasks')
+      .select('id, title, status, priority, due_date, scheduled_at, life_areas(id, name, color, icon)')
+      .neq('status', 'cancelled')
+      .gte('due_date', startStr)
+      .lte('due_date', endStr),
+    supabase
+      .from('tasks')
+      .select('id, title, status, priority, due_date, scheduled_at, life_areas(id, name, color, icon)')
+      .neq('status', 'cancelled')
+      .gte('scheduled_at', rangeStart.toISOString())
+      .lte('scheduled_at', rangeEnd.toISOString()),
+  ])
+
+  if (byDue.error) throw byDue.error
+  if (byScheduled.error) throw byScheduled.error
+
+  // Deduplicate (a task could appear in both by due_date and scheduled_at)
+  const map = new Map()
+  for (const t of [...(byDue.data ?? []), ...(byScheduled.data ?? [])]) {
+    if (!map.has(t.id)) map.set(t.id, t)
+  }
+  return Array.from(map.values())
+}
+
+// ─── Fetch goals with target_date in range ───────────────────────────────────
+async function fetchGoalsForRange(rangeStart, rangeEnd) {
+  const startStr = fmtDate(rangeStart, 'yyyy-MM-dd')
+  const endStr   = fmtDate(rangeEnd, 'yyyy-MM-dd')
+
+  const { data, error } = await supabase
+    .from('goals')
+    .select('id, title, status, target_date, progress, life_areas(id, name, color, icon)')
+    .in('status', ['active', 'paused'])
+    .gte('target_date', startStr)
+    .lte('target_date', endStr)
+
+  if (error) throw error
+  return data ?? []
+}
+
+// ─── Normalise tasks / goals into calendar-event shapes ──────────────────────
+function taskToCalItem(t) {
+  // Use scheduled_at when available (has time), fall back to due_date (all-day)
+  const hasTime = !!t.scheduled_at
+  const dateStr = hasTime ? t.scheduled_at : `${t.due_date}T00:00:00`
+  const endStr  = hasTime
+    ? new Date(new Date(t.scheduled_at).getTime() + 30 * 60_000).toISOString() // 30 min block
+    : `${t.due_date}T23:59:59`
+
+  return {
+    id:        `task-${t.id}`,
+    _sourceId: t.id,
+    _calType:  CAL_TYPES.task,
+    title:     t.title,
+    start_at:  dateStr,
+    end_at:    endStr,
+    all_day:   !hasTime,
+    color:     t.life_areas?.color ?? TASK_COLOR,
+    status:    t.status,
+    priority:  t.priority,
+    _icon:     t.status === 'done' ? '✅' : '☑️',
+    _lifeArea: t.life_areas,
+    source:    'wise-task',
+  }
+}
+
+function goalToCalItem(g) {
+  return {
+    id:        `goal-${g.id}`,
+    _sourceId: g.id,
+    _calType:  CAL_TYPES.goal,
+    title:     g.title,
+    start_at:  `${g.target_date}T00:00:00`,
+    end_at:    `${g.target_date}T23:59:59`,
+    all_day:   true,
+    color:     g.life_areas?.color ?? GOAL_COLOR,
+    progress:  g.progress,
+    _icon:     '🎯',
+    _lifeArea: g.life_areas,
+    source:    'wise-goal',
+  }
 }
 
 // ─── useEvents ────────────────────────────────────────────────────────────────
@@ -42,7 +144,22 @@ export function useEvents(viewDate = new Date(), viewMode = 'month') {
 
   const query = useQuery({
     queryKey: eventKeys.range(rangeStart.toISOString(), rangeEnd.toISOString()),
-    queryFn:  () => fetchEvents(rangeStart, rangeEnd),
+    queryFn:  async () => {
+      // Fetch events, tasks, and goals in parallel
+      const [events, tasks, goals] = await Promise.all([
+        fetchEvents(rangeStart, rangeEnd),
+        fetchTasksForRange(rangeStart, rangeEnd),
+        fetchGoalsForRange(rangeStart, rangeEnd),
+      ])
+
+      // Normalise and merge
+      const taskItems = tasks.map(taskToCalItem)
+      const goalItems = goals.map(goalToCalItem)
+      const eventItems = events.map((e) => ({ ...e, _calType: CAL_TYPES.event }))
+
+      return [...eventItems, ...taskItems, ...goalItems]
+        .sort((a, b) => new Date(a.start_at) - new Date(b.start_at))
+    },
     enabled:  !!user,
     staleTime: 60_000,
     placeholderData: (prev) => prev,

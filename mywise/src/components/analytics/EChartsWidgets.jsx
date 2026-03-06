@@ -3,18 +3,18 @@ import { Box, Typography } from '@mui/material'
 import { tokens } from '@/theme'
 import { format, subDays, eachDayOfInterval } from 'date-fns'
 
-// Generate mock habit completion data for past year
-function generateCalendarData(completionRate = 0.65) {
+// Generate empty calendar data as fallback (no fake random data)
+function generateEmptyCalendarData() {
   const end   = new Date()
   const start = subDays(end, 364)
   return eachDayOfInterval({ start, end }).map((date) => [
     format(date, 'yyyy-MM-dd'),
-    Math.random() < completionRate ? Math.floor(Math.random() * 4) + 1 : 0,
+    0,
   ])
 }
 
 export function HabitHeatmap({ data: propData, title = 'Habit Activity' }) {
-  const data = propData ?? generateCalendarData()
+  const data = propData?.length ? propData : generateEmptyCalendarData()
   const year = new Date().getFullYear()
 
   const option = {

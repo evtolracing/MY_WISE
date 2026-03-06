@@ -83,6 +83,8 @@ export default function CalendarPage() {
   }
 
   const handleDelete = (id) => {
+    // Only allow deleting real calendar events (not tasks/goals projected onto the calendar)
+    if (typeof id === 'string' && (id.startsWith('task-') || id.startsWith('goal-'))) return
     deleteEvent(id)
     setPopoverEvent(null)
     setPopoverAnchor(null)

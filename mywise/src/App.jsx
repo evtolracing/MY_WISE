@@ -31,15 +31,13 @@ function AuthProvider({ children }) {
   const { initialize, setSession, loadProfile } = useAuthStore()
 
   useEffect(() => {
-    initialize()
+    // Subscribe first, then do the initial getSession.
+    // onAuthStateChange fires INITIAL_SESSION synchronously for the
+    // first call, so we don't need a separate initialize() race.
     const { data: { subscription } } = supabase.auth.onAuthStateChange(
       async (event, session) => {
         setSession(session)
-        // Ensure loading resolves even if initialize() is slow
-        const store = useAuthStore.getState()
-        if (!store.initialized) {
-          useAuthStore.setState({ loading: false, initialized: true })
-        }
+        useAuthStore.setState({ loading: false, initialized: true })
         if (session?.user) {
           await loadProfile(session.user.id)
           queryClient.invalidateQueries()
@@ -48,7 +46,19 @@ function AuthProvider({ children }) {
         }
       }
     )
-    return () => subscription.unsubscribe()
+
+    // Fallback: if onAuthStateChange hasn't resolved within 4s, force loading=false
+    const timeout = setTimeout(() => {
+      const s = useAuthStore.getState()
+      if (!s.initialized) {
+        useAuthStore.setState({ loading: false, initialized: true })
+      }
+    }, 4000)
+
+    return () => {
+      subscription.unsubscribe()
+      clearTimeout(timeout)
+    }
   }, [])
 
   return children

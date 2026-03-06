@@ -136,6 +136,26 @@ export function WeekGrid({ viewDate, events, onSlotClick, onEventClick }) {
         ))}
       </Box>
 
+      {/* All-day / task / goal row */}
+      <Box sx={{ display: 'grid', gridTemplateColumns: '52px repeat(7, 1fr)', borderBottom: `1px solid ${tokens.border.default}` }}>
+        <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'flex-end', pr: 1 }}>
+          <Typography sx={{ fontSize: '0.6rem', color: tokens.text.muted }}>all-day</Typography>
+        </Box>
+        {days.map((day) => {
+          const dayAllDay = events.filter((ev) => ev.all_day && isSameDay(parseISO(ev.start_at), day))
+          return (
+            <Box key={`ad-${day.toISOString()}`} sx={{ borderLeft: `1px solid ${tokens.border.subtle}`, px: 0.5, py: 0.4, minHeight: 28, display: 'flex', flexDirection: 'column', gap: 0.3 }}>
+              {dayAllDay.slice(0, 3).map((ev) => (
+                <EventPill key={ev.id} event={ev} onClick={(e) => { e.stopPropagation(); onEventClick?.(ev) }} compact />
+              ))}
+              {dayAllDay.length > 3 && (
+                <Typography sx={{ fontSize: '0.6rem', color: tokens.text.muted }}>+{dayAllDay.length - 3} more</Typography>
+              )}
+            </Box>
+          )
+        })}
+      </Box>
+
       {/* Time grid */}
       <Box sx={{ display: 'grid', gridTemplateColumns: '52px repeat(7, 1fr)', flex: 1 }}>
         {/* Hour labels */}
@@ -226,6 +246,10 @@ export function WeekGrid({ viewDate, events, onSlotClick, onEventClick }) {
 // ─── Event pill (used in month view) ─────────────────────────────────────────
 export function EventPill({ event, onClick, compact }) {
   const color = event.color ?? tokens.gold[400]
+  const isTask = event._calType === 'task'
+  const isGoal = event._calType === 'goal'
+  const icon   = event._icon ?? null
+
   return (
     <Box
       onClick={onClick}
@@ -236,11 +260,19 @@ export function EventPill({ event, onClick, compact }) {
         cursor: 'pointer', overflow: 'hidden',
         transition: 'background 0.1s',
         '&:hover': { background: alpha(color, 0.25) },
+        // Strikethrough for completed tasks
+        ...(isTask && event.status === 'done' && { opacity: 0.55 }),
+        // Dashed border for goals
+        ...(isGoal && { borderLeftStyle: 'dashed' }),
       }}
     >
       <Typography sx={{ fontSize: '0.68rem', fontWeight: 500, color: tokens.text.primary, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
-        {!event.all_day && <Box component="span" sx={{ color, mr: 0.4 }}>{format(parseISO(event.start_at), 'H:mm')}</Box>}
-        {event.title}
+        {icon && <Box component="span" sx={{ mr: 0.3 }}>{icon}</Box>}
+        {!event.all_day && !isTask && !isGoal && <Box component="span" sx={{ color, mr: 0.4 }}>{format(parseISO(event.start_at), 'H:mm')}</Box>}
+        {isTask && !event.all_day && <Box component="span" sx={{ color, mr: 0.4 }}>{format(parseISO(event.start_at), 'H:mm')}</Box>}
+        <Box component="span" sx={isTask && event.status === 'done' ? { textDecoration: 'line-through' } : undefined}>
+          {event.title}
+        </Box>
       </Typography>
     </Box>
   )
@@ -250,6 +282,10 @@ export function EventPill({ event, onClick, compact }) {
 export function EventDetail({ event, onEdit, onDelete }) {
   if (!event) return null
   const color = event.color ?? tokens.gold[400]
+  const isTask = event._calType === 'task'
+  const isGoal = event._calType === 'goal'
+  const isEvent = !isTask && !isGoal
+
   const start = parseISO(event.start_at)
   const end   = parseISO(event.end_at)
 
@@ -258,11 +294,24 @@ export function EventDetail({ event, onEdit, onDelete }) {
       {/* Color bar */}
       <Box sx={{ height: 4, background: `linear-gradient(90deg, ${color}, ${alpha(color, 0.3)})`, borderRadius: '2px', mb: 2 }} />
 
+      {/* Type badge */}
+      {(isTask || isGoal) && (
+        <Box sx={{ mb: 1 }}>
+          <Box component="span" sx={{
+            fontSize: '0.65rem', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.06em',
+            px: 0.75, py: 0.25, borderRadius: '4px',
+            background: alpha(color, 0.15), color,
+          }}>
+            {isTask ? `☑️ Task · ${event.priority ?? 'medium'}` : '🎯 Goal'}
+          </Box>
+        </Box>
+      )}
+
       <Typography sx={{ fontSize: '1rem', fontWeight: 600, color: tokens.text.primary, mb: 1, lineHeight: 1.3 }}>
         {event.title}
       </Typography>
 
-      {/* Time */}
+      {/* Time / Date */}
       <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, mb: 1 }}>
         <Box sx={{ width: 14, display: 'flex', justifyContent: 'center' }}>
           <Box sx={{ width: 10, height: 10, borderRadius: '50%', bgcolor: color }} />
@@ -275,15 +324,43 @@ export function EventDetail({ event, onEdit, onDelete }) {
         </Typography>
       </Box>
 
-      {/* Location */}
-      {event.location && (
+      {/* Task status */}
+      {isTask && (
+        <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.75, mb: 0.75, pl: 3 }}>
+          <Typography sx={{ fontSize: '0.83rem', color: tokens.text.secondary }}>
+            Status: <Box component="span" sx={{ fontWeight: 600, color: event.status === 'done' ? '#3EBA7C' : tokens.text.primary }}>{event.status}</Box>
+          </Typography>
+        </Box>
+      )}
+
+      {/* Goal progress */}
+      {isGoal && event.progress != null && (
+        <Box sx={{ pl: 3, mb: 1 }}>
+          <Typography sx={{ fontSize: '0.8rem', color: tokens.text.secondary, mb: 0.5 }}>
+            Progress: {event.progress}%
+          </Typography>
+          <Box sx={{ height: 4, borderRadius: 2, bgcolor: alpha(color, 0.15), overflow: 'hidden' }}>
+            <Box sx={{ height: '100%', width: `${event.progress}%`, bgcolor: color, borderRadius: 2, transition: 'width 0.3s' }} />
+          </Box>
+        </Box>
+      )}
+
+      {/* Life area */}
+      {event._lifeArea && (
+        <Typography sx={{ fontSize: '0.8rem', color: tokens.text.muted, pl: 3, mb: 0.5 }}>
+          {event._lifeArea.icon ?? '📁'} {event._lifeArea.name}
+        </Typography>
+      )}
+
+      {/* Location (events only) */}
+      {isEvent && event.location && (
         <Typography sx={{ fontSize: '0.83rem', color: tokens.text.secondary, mb: 0.75, pl: 3 }}>
           📍 {event.location}
         </Typography>
       )}
 
-      {/* Meeting link */}
-      {event.meeting_url && (
+      {/* Meeting link (events only) */}
+      {isEvent && event.meeting_url && (
         <Box sx={{ pl: 3, mb: 0.75 }}>
           <Typography
             component="a" href={event.meeting_url} target="_blank" rel="noreferrer"
@@ -299,15 +376,15 @@ export function EventDetail({ event, onEdit, onDelete }) {
         <Chip label="Google Calendar" size="small" sx={{ mt: 1, height: 18, fontSize: '0.65rem', bgcolor: alpha(tokens.ice[400], 0.1), color: tokens.ice[400], border: 'none' }} />
       )}
 
-      {/* Description */}
-      {event.description && (
+      {/* Description (events only) */}
+      {isEvent && event.description && (
         <Typography sx={{ fontSize: '0.8rem', color: tokens.text.muted, mt: 1.5, pl: 0, lineHeight: 1.6 }}>
           {event.description}
         </Typography>
       )}
 
-      {/* Actions */}
-      {event.source !== 'google' && (
+      {/* Actions — only for plain events created in WISE */}
+      {isEvent && event.source !== 'google' && (
         <Box sx={{ display: 'flex', gap: 1, mt: 2 }}>
           <Box onClick={() => onEdit?.(event)} sx={{ fontSize: '0.78rem', color: tokens.gold[400], cursor: 'pointer', fontWeight: 600, '&:hover': { textDecoration: 'underline' } }}>
             Edit
@@ -317,6 +394,13 @@ export function EventDetail({ event, onEdit, onDelete }) {
             Delete
           </Box>
         </Box>
+      )}
+
+      {/* Hint for tasks/goals */}
+      {(isTask || isGoal) && (
+        <Typography sx={{ fontSize: '0.72rem', color: tokens.text.muted, mt: 1.5, fontStyle: 'italic' }}>
+          {isTask ? 'Manage this task on the Tasks page' : 'Manage this goal on the Goals page'}
+        </Typography>
       )}
     </Box>
   )
