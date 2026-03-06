@@ -97,9 +97,30 @@ export function useGoals(filters = {}) {
         .select()
         .single()
       if (error) throw error
+
+      // Sync milestones: insert any new titles not already in goal_milestones
+      if (milestones?.length) {
+        const { data: existing } = await supabase
+          .from('goal_milestones')
+          .select('title, sort_order')
+          .eq('goal_id', id)
+
+        const existingTitles = new Set((existing ?? []).map((m) => m.title.toLowerCase()))
+        const maxOrder = Math.max(-1, ...(existing ?? []).map((m) => m.sort_order ?? 0))
+
+        const newOnes = milestones
+          .filter((t) => !existingTitles.has(t.toLowerCase()))
+          .map((title, i) => ({ goal_id: id, user_id: user.id, title, sort_order: maxOrder + 1 + i }))
+
+        if (newOnes.length) {
+          await supabase.from('goal_milestones').insert(newOnes)
+        }
+      }
+
       return data
     },
-    onMutate: async ({ id, ...updates }) => {
+    onMutate: async ({ id, milestones: _ms, msInput: _ms2, ...updates }) => {
+      // Strip form-only fields from optimistic update to avoid corrupting cache
       const prev = qc.getQueryData(goalKeys.list(filters))
       qc.setQueryData(goalKeys.list(filters), (old = []) =>
         old.map((g) => (g.id === id ? { ...g, ...updates } : g))
