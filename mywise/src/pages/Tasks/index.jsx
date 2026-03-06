@@ -37,8 +37,61 @@ const PRIORITY_COLORS = {
   low:    tokens.text.muted,
 }
 
+// ─── Delay reason popover ─────────────────────────────────────────────────────
+function DelayPopover({ anchorEl, onClose, onConfirm }) {
+  const [reason, setReason] = useState('')
+  return (
+    <Box
+      sx={{
+        position: 'fixed',
+        top: 0, left: 0, right: 0, bottom: 0,
+        zIndex: 1300,
+        display: anchorEl ? 'block' : 'none',
+      }}
+      onClick={onClose}
+    >
+      {anchorEl && (
+        <Box
+          onClick={(e) => e.stopPropagation()}
+          sx={{
+            position: 'absolute',
+            top: anchorEl.getBoundingClientRect().bottom + 4,
+            left: Math.min(anchorEl.getBoundingClientRect().left, window.innerWidth - 280),
+            width: 260,
+            p: 1.5,
+            borderRadius: '10px',
+            background: tokens.bg.surface,
+            border: `1px solid ${tokens.border.default}`,
+            boxShadow: '0 8px 32px rgba(0,0,0,0.4)',
+            zIndex: 1301,
+          }}
+        >
+          <Typography sx={{ fontSize: '0.78rem', fontWeight: 600, color: tokens.text.primary, mb: 1 }}>
+            Delay Reason
+          </Typography>
+          <TextField
+            size="small" fullWidth autoFocus
+            placeholder="Why is this delayed?\u2026"
+            value={reason}
+            onChange={(e) => setReason(e.target.value)}
+            onKeyDown={(e) => { if (e.key === 'Enter') { onConfirm(reason); setReason('') } if (e.key === 'Escape') onClose() }}
+            sx={{ mb: 1, '& .MuiOutlinedInput-root': { fontSize: '0.82rem' } }}
+          />
+          <Box sx={{ display: 'flex', gap: 0.75, justifyContent: 'flex-end' }}>
+            <Button size="small" variant="outlined" onClick={onClose} sx={{ fontSize: '0.72rem' }}>Cancel</Button>
+            <Button size="small" variant="contained" onClick={() => { onConfirm(reason); setReason('') }}
+              sx={{ fontSize: '0.72rem', bgcolor: tokens.status.warning, '&:hover': { bgcolor: alpha(tokens.status.warning, 0.85) } }}
+            >Delay</Button>
+          </Box>
+        </Box>
+      )}
+    </Box>
+  )
+}
+
 // ─── Single task row ──────────────────────────────────────────────────────────
-function TaskRow({ task, onSelect, onToggle }) {
+function TaskRow({ task, onSelect, onToggle, onDelay, onMoveToProgress }) {
+  const [delayAnchor, setDelayAnchor] = useState(null)
   const isOverdue  = task.due_date && isPast(new Date(task.due_date)) && task.status !== 'done'
   const isDueToday = task.due_date && isToday(new Date(task.due_date))
   const dotColor   = PRIORITY_COLORS[task.priority] ?? tokens.text.muted
