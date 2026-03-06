@@ -11,6 +11,19 @@ const SUPPORTED_TYPES = [
   'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
 ]
 
+// ─── Load a UMD script via <script> tag and return its global ────────────────
+function loadScript(url, globalName) {
+  if (window[globalName]) return Promise.resolve(window[globalName])
+  return new Promise((resolve, reject) => {
+    const s   = document.createElement('script')
+    s.src     = url
+    s.async   = true
+    s.onload  = () => resolve(window[globalName])
+    s.onerror = () => reject(new Error(`Failed to load ${url}`))
+    document.head.appendChild(s)
+  })
+}
+
 // ─── Extract plaintext from file ─────────────────────────────────────────────
 async function extractText(file) {
   // Plain text — fastest path
@@ -37,15 +50,14 @@ async function extractText(file) {
     return pages.join('\n')
   }
 
-  // DOCX — use mammoth loaded dynamically
+  // DOCX — load mammoth as a UMD script (dynamic import() doesn't work for UMD)
   if (
     file.type === 'application/vnd.openxmlformats-officedocument.wordprocessingml.document' ||
     file.type === 'application/msword'
   ) {
-    const mammothMod   = await import(/* @vite-ignore */ 'https://cdn.jsdelivr.net/npm/mammoth@1.8.0/mammoth.browser.min.js')
-    const mammoth      = mammothMod.default ?? mammothMod
-    const arrayBuffer  = await file.arrayBuffer()
-    const result       = await mammoth.extractRawText({ arrayBuffer })
+    const mammoth     = await loadScript('https://cdn.jsdelivr.net/npm/mammoth@1.8.0/mammoth.browser.min.js', 'mammoth')
+    const arrayBuffer = await file.arrayBuffer()
+    const result      = await mammoth.extractRawText({ arrayBuffer })
     return result.value
   }
 
