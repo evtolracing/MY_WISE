@@ -1,23 +1,24 @@
 import { useState } from 'react'
 import {
   Box, TextField, Button, Typography, Chip, alpha,
-  CircularProgress,
+  CircularProgress, Skeleton,
 } from '@mui/material'
 import { AddRounded } from '@mui/icons-material'
 import { tokens } from '@/theme'
-
-const LIFE_AREAS = ['Work', 'Health', 'Learning', 'Finance', 'Family', 'Social']
+import { useLifeAreas } from '@/hooks/useLifeAreas'
 
 export default function GoalForm({ goal, onSave, onCancel, loading }) {
+  const { lifeAreas, isLoading: areasLoading } = useLifeAreas()
+
   const [form, setForm] = useState({
-    title:       goal?.title       ?? '',
-    description: goal?.description ?? '',
-    area:        goal?.life_areas?.name ?? '',
-    target_date: goal?.target_date ?? '',
-    unit:        goal?.unit        ?? '',
-    target_value:goal?.target_value ?? '',
-    milestones:  [],
-    msInput:     '',
+    title:        goal?.title       ?? '',
+    description:  goal?.description ?? '',
+    life_area_id: goal?.life_area_id ?? '',
+    target_date:  goal?.target_date ?? '',
+    unit:         goal?.unit        ?? '',
+    target_value: goal?.target_value ?? '',
+    milestones:   goal?.milestones?.map((m) => m.title) ?? [],
+    msInput:      '',
   })
 
   const set = (k, v) => setForm((f) => ({ ...f, [k]: v }))
@@ -34,6 +35,7 @@ export default function GoalForm({ goal, onSave, onCancel, loading }) {
     onSave({
       title:        form.title.trim(),
       description:  form.description.trim() || null,
+      life_area_id: form.life_area_id || null,
       target_date:  form.target_date || null,
       unit:         form.unit || null,
       target_value: form.target_value ? Number(form.target_value) : null,
@@ -65,19 +67,23 @@ export default function GoalForm({ goal, onSave, onCancel, loading }) {
         <Typography sx={{ fontSize: '0.78rem', color: tokens.text.muted, mb: 1, fontWeight: 600, textTransform: 'uppercase', letterSpacing: '0.06em' }}>
           Life Area
         </Typography>
-        <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 0.75 }}>
-          {LIFE_AREAS.map((a) => (
-            <Chip key={a} label={a} size="small"
-              onClick={() => set('area', form.area === a ? '' : a)}
-              sx={{
-                cursor: 'pointer',
-                bgcolor: form.area === a ? alpha(tokens.gold[400], 0.15) : tokens.bg.overlay,
-                border: `1px solid ${form.area === a ? alpha(tokens.gold[400], 0.4) : tokens.border.default}`,
-                color: form.area === a ? tokens.gold[400] : tokens.text.secondary,
-                fontWeight: form.area === a ? 600 : 400,
-              }} />
-          ))}
-        </Box>
+        {areasLoading ? (
+          <Skeleton variant="rectangular" width={300} height={32} sx={{ borderRadius: 1 }} />
+        ) : (
+          <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 0.75 }}>
+            {lifeAreas.map((a) => (
+              <Chip key={a.id} label={a.name} size="small"
+                onClick={() => set('life_area_id', form.life_area_id === a.id ? '' : a.id)}
+                sx={{
+                  cursor: 'pointer',
+                  bgcolor: form.life_area_id === a.id ? alpha(a.color || tokens.gold[400], 0.15) : tokens.bg.overlay,
+                  border: `1px solid ${form.life_area_id === a.id ? alpha(a.color || tokens.gold[400], 0.4) : tokens.border.default}`,
+                  color: form.life_area_id === a.id ? (a.color || tokens.gold[400]) : tokens.text.secondary,
+                  fontWeight: form.life_area_id === a.id ? 600 : 400,
+                }} />
+            ))}
+          </Box>
+        )}
       </Box>
 
       {/* Target date + metric */}

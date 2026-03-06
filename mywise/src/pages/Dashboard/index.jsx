@@ -162,6 +162,10 @@ export default function Dashboard() {
   const completedToday = todayTasks.filter((t) => t.status === 'done').length
   const completionPct  = todayTasks.length > 0 ? Math.round((completedToday / todayTasks.length) * 100) : 0
 
+  const activeTasks = useMemo(() =>
+    (tasks ?? []).filter((t) => t.status !== 'done' && t.status !== 'cancelled'),
+  [tasks])
+
   const activeGoals = useMemo(() =>
     (goals ?? []).filter((g) => g.status === 'active'),
   [goals])
@@ -299,7 +303,7 @@ export default function Dashboard() {
             </Typography>
             <Typography sx={{ fontSize: '0.8rem', color: tokens.text.secondary }}>
               You have{' '}
-              <Box component="span" onClick={() => navigate('/tasks')} sx={{ color: tokens.gold[400], fontWeight: 600, cursor: 'pointer', '&:hover': { textDecoration: 'underline' } }}>{(tasks ?? []).length} tasks</Box>{' '}
+              <Box component="span" onClick={() => navigate('/tasks')} sx={{ color: tokens.gold[400], fontWeight: 600, cursor: 'pointer', '&:hover': { textDecoration: 'underline' } }}>{activeTasks.length} active tasks</Box>{' '}
               and{' '}
               <Box component="span" onClick={() => navigate('/goals')} sx={{ color: tokens.sage[400], fontWeight: 600, cursor: 'pointer', '&:hover': { textDecoration: 'underline' } }}>{activeGoals.length} active goals</Box>.
               {overdueTasks > 0 && (
@@ -319,7 +323,7 @@ export default function Dashboard() {
       {/* Stat cards */}
       <Grid container spacing={2} sx={{ mb: 3 }}>
         {[
-          { icon: TaskAltRounded,     label: 'Tasks',              value: String((tasks ?? []).length), sub: overdueTasks > 0 ? `${overdueTasks} overdue` : 'All on track',  color: tokens.gold[400],      delay: 0.0,  onClick: () => navigate('/tasks')  },
+          { icon: TaskAltRounded,     label: 'Active Tasks',       value: String(activeTasks.length),   sub: overdueTasks > 0 ? `${overdueTasks} overdue` : 'All on track',  color: tokens.gold[400],      delay: 0.0,  onClick: () => navigate('/tasks')  },
           { icon: TrackChangesRounded,label: 'Active Goals',       value: String(activeGoals.length),   sub: nearComplete > 0 ? `${nearComplete} near completion` : '',       color: tokens.sage[400],      delay: 0.07, onClick: () => navigate('/goals')  },
           { icon: SmartToyRounded,    label: 'Agents',             value: String(activeAgents.length),  sub: `${activeAgents.length} configured`,                             color: tokens.ice[400],       delay: 0.14, onClick: () => navigate('/agents') },
           { icon: CalendarTodayRounded,label: 'Upcoming Events',   value: String(upcomingEvents.length),sub: upcomingEvents.length > 0 ? `Next: ${upcomingEvents[0]?.title?.slice(0, 20) ?? ''}` : 'None scheduled', color: tokens.status.success, delay: 0.21, onClick: () => navigate('/calendar') },

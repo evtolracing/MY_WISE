@@ -87,10 +87,12 @@ export function useGoals(filters = {}) {
 
   // ── Update goal ─────────────────────────────────────────────────────────
   const updateGoal = useMutation({
-    mutationFn: async ({ id, ...updates }) => {
+    mutationFn: async ({ id, milestones, ...updates }) => {
+      // Only send known goal columns — strip form-only fields
+      const { msInput, ...goalFields } = updates
       const { data, error } = await supabase
         .from('goals')
-        .update({ ...updates, updated_at: new Date().toISOString() })
+        .update({ ...goalFields, updated_at: new Date().toISOString() })
         .eq('id', id)
         .select()
         .single()

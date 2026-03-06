@@ -46,7 +46,7 @@ async function fetchWeeklyStats() {
     supabase
       .from('goals')
       .select('id, progress')
-      .in('status', ['active', 'in_progress']),
+      .in('status', ['active', 'paused']),
   ])
 
   const tasksCompleted = tasksRes.count ?? 0
@@ -91,7 +91,7 @@ async function fetchGoalProgress() {
       id, title, progress, status,
       life_areas(id, name, color, icon)
     `)
-    .in('status', ['active', 'in_progress'])
+    .in('status', ['active', 'paused'])
     .order('progress', { ascending: false })
     .limit(8)
 
