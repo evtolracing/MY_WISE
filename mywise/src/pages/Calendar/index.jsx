@@ -1,4 +1,6 @@
-import { useState, useCallback } from 'react'
+import { useState, useCallback, useRef } from 'react'
+import { useNavigate } from 'react-router-dom'
+import { useSetAtom } from 'jotai'
 import {
   Box, Typography, Button, IconButton, ToggleButton,
   ToggleButtonGroup, alpha, Tooltip, Popover, Chip,
@@ -13,11 +15,18 @@ import { motion } from 'framer-motion'
 import { tokens } from '@/theme'
 import { useEvents } from '@/hooks/useEvents'
 import { MonthGrid, WeekGrid, EventDetail } from '@/components/calendar/CalendarGrid'
+import { selectedTaskAtom, taskDrawerOpenAtom, selectedGoalAtom } from '@/store/atoms'
 import EventForm from '@/components/calendar/EventForm'
 import { WiseDrawer } from '@/components/common/WiseDrawer'
 import { AgentPulse } from '@/components/common/SpringAnimations'
 
 export default function CalendarPage() {
+  const navigate = useNavigate()
+  const setSelectedTask = useSetAtom(selectedTaskAtom)
+  const setTaskDrawerOpen = useSetAtom(taskDrawerOpenAtom)
+  const setSelectedGoal = useSetAtom(selectedGoalAtom)
+  const lastClickedIdRef = useRef(null)
+
   const [viewDate, setViewDate]       = useState(new Date())
   const [viewMode, setViewMode]       = useState('month')
   const [drawerOpen, setDrawerOpen]   = useState(false)
@@ -72,9 +81,47 @@ export default function CalendarPage() {
   }, [])
 
   const handleEventClick = useCallback((event) => {
+    const isTask = event._calType === 'task'
+    const isGoal = event._calType === 'goal'
+
+    // Second click on same task/goal → navigate to its page
+    if (lastClickedIdRef.current === event.id && (isTask || isGoal)) {
+      lastClickedIdRef.current = null
+      setPopoverEvent(null)
+      setPopoverAnchor(null)
+
+      if (isTask) {
+        setSelectedTask(event._sourceData ?? { id: event._sourceId, title: event.title })
+        setTaskDrawerOpen(true)
+        navigate('/tasks')
+      } else {
+        setSelectedGoal(event._sourceData ?? { id: event._sourceId, title: event.title })
+        navigate('/goals')
+      }
+      return
+    }
+
+    // First click → show popover
+    lastClickedIdRef.current = event.id
     setPopoverEvent(event)
     setPopoverAnchor(document.getElementById('calendar-root'))
-  }, [])
+  }, [navigate, setSelectedTask, setTaskDrawerOpen, setSelectedGoal])
+
+  // Navigate to task/goal page from popover link
+  const handleOpenItem = useCallback((event) => {
+    setPopoverEvent(null)
+    setPopoverAnchor(null)
+    lastClickedIdRef.current = null
+
+    if (event._calType === 'task') {
+      setSelectedTask(event._sourceData ?? { id: event._sourceId, title: event.title })
+      setTaskDrawerOpen(true)
+      navigate('/tasks')
+    } else if (event._calType === 'goal') {
+      setSelectedGoal(event._sourceData ?? { id: event._sourceId, title: event.title })
+      navigate('/goals')
+    }
+  }, [navigate, setSelectedTask, setTaskDrawerOpen, setSelectedGoal])
 
   const handleSave = (data) => {
     if (editingEvent) updateEvent({ id: editingEvent.id, ...data })
@@ -194,6 +241,7 @@ export default function CalendarPage() {
           event={popoverEvent}
           onEdit={openEdit}
           onDelete={handleDelete}
+          onOpenItem={handleOpenItem}
         />
       </Popover>
 

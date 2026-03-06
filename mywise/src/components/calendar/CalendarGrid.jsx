@@ -279,7 +279,7 @@ export function EventPill({ event, onClick, compact }) {
 }
 
 // ─── Event detail popover content ────────────────────────────────────────────
-export function EventDetail({ event, onEdit, onDelete }) {
+export function EventDetail({ event, onEdit, onDelete, onOpenItem }) {
   if (!event) return null
   const color = event.color ?? tokens.gold[400]
   const isTask = event._calType === 'task'
@@ -396,11 +396,23 @@ export function EventDetail({ event, onEdit, onDelete }) {
         </Box>
       )}
 
-      {/* Hint for tasks/goals */}
+      {/* Hint for tasks/goals — click to open */}
       {(isTask || isGoal) && (
-        <Typography sx={{ fontSize: '0.72rem', color: tokens.text.muted, mt: 1.5, fontStyle: 'italic' }}>
-          {isTask ? 'Manage this task on the Tasks page' : 'Manage this goal on the Goals page'}
-        </Typography>
+        <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, mt: 1.5 }}>
+          <Box
+            onClick={() => onOpenItem?.(event)}
+            sx={{
+              fontSize: '0.78rem', color: tokens.gold[400], cursor: 'pointer', fontWeight: 600,
+              '&:hover': { textDecoration: 'underline' },
+              display: 'flex', alignItems: 'center', gap: 0.5,
+            }}
+          >
+            Open {isTask ? 'Task' : 'Goal'} →
+          </Box>
+          <Typography sx={{ fontSize: '0.68rem', color: tokens.text.muted, fontStyle: 'italic' }}>
+            or click again on calendar
+          </Typography>
+        </Box>
       )}
     </Box>
   )
