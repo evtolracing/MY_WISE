@@ -120,6 +120,9 @@ export default function CalendarPage() {
     } else if (event._calType === 'goal') {
       setSelectedGoal(event._sourceData ?? { id: event._sourceId, title: event.title })
       navigate('/goals')
+    } else {
+      // Regular event — navigate to tasks page
+      navigate('/tasks')
     }
   }, [navigate, setSelectedTask, setTaskDrawerOpen, setSelectedGoal])
 

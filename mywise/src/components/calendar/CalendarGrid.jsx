@@ -385,13 +385,17 @@ export function EventDetail({ event, onEdit, onDelete, onOpenItem }) {
 
       {/* Actions — only for plain events created in WISE */}
       {isEvent && event.source !== 'google' && (
-        <Box sx={{ display: 'flex', gap: 1, mt: 2 }}>
+        <Box sx={{ display: 'flex', gap: 1, mt: 2, alignItems: 'center' }}>
           <Box onClick={() => onEdit?.(event)} sx={{ fontSize: '0.78rem', color: tokens.gold[400], cursor: 'pointer', fontWeight: 600, '&:hover': { textDecoration: 'underline' } }}>
             Edit
           </Box>
           <Box sx={{ color: tokens.border.default }}>·</Box>
           <Box onClick={() => onDelete?.(event.id)} sx={{ fontSize: '0.78rem', color: tokens.status.error, cursor: 'pointer', '&:hover': { textDecoration: 'underline' } }}>
             Delete
+          </Box>
+          <Box sx={{ color: tokens.border.default }}>·</Box>
+          <Box onClick={() => onOpenItem?.(event)} sx={{ fontSize: '0.78rem', color: tokens.ice[400], cursor: 'pointer', fontWeight: 600, '&:hover': { textDecoration: 'underline' } }}>
+            Open Tasks →
           </Box>
         </Box>
       )}
