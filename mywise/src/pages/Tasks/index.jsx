@@ -8,6 +8,8 @@ import {
   SearchRounded, AddRounded, ViewListRounded, ViewKanbanRounded,
   CalendarTodayRounded, CheckCircleOutlineRounded,
   RadioButtonUncheckedRounded, FilterListRounded,
+  PauseCircleOutlineRounded, PlayArrowRounded,
+  ScheduleRounded,
 } from '@mui/icons-material'
 import { format, isPast, isToday } from 'date-fns'
 import { motion } from 'framer-motion'
@@ -114,6 +116,48 @@ function TaskRow({ task, onSelect, onToggle }) {
           </Typography>
         </Box>
       )}
+
+      {/* Delayed indicator */}
+      {task.status === 'delayed' && (
+        <Chip
+          icon={<ScheduleRounded sx={{ fontSize: 11 }} />}
+          label={task.delay_reason || 'Delayed'}
+          size="small"
+          sx={{
+            height: 20, fontSize: '0.66rem', maxWidth: 120,
+            bgcolor: alpha(tokens.status.warning, 0.1),
+            color: tokens.status.warning,
+            border: `1px solid ${alpha(tokens.status.warning, 0.25)}`,
+            '& .MuiChip-label': { overflow: 'hidden', textOverflow: 'ellipsis' },
+          }}
+        />
+      )}
+
+      {/* Quick action buttons */}
+      <Box sx={{ display: 'flex', gap: 0.25, flexShrink: 0, opacity: 0.5, '&:hover': { opacity: 1 }, transition: 'opacity 0.15s' }}>
+        {task.status !== 'in_progress' && task.status !== 'done' && (
+          <WiseTooltip content="Start">
+            <IconButton size="small" onClick={(e) => { e.stopPropagation(); onMoveToProgress(task.id) }}
+              sx={{ color: tokens.gold[400], p: 0.4 }}>
+              <PlayArrowRounded sx={{ fontSize: 16 }} />
+            </IconButton>
+          </WiseTooltip>
+        )}
+        {task.status !== 'delayed' && task.status !== 'done' && (
+          <WiseTooltip content="Delay">
+            <IconButton size="small" onClick={(e) => { e.stopPropagation(); setDelayAnchor(e.currentTarget) }}
+              sx={{ color: tokens.status.warning, p: 0.4 }}>
+              <PauseCircleOutlineRounded sx={{ fontSize: 15 }} />
+            </IconButton>
+          </WiseTooltip>
+        )}
+      </Box>
+
+      <DelayPopover
+        anchorEl={delayAnchor}
+        onClose={() => setDelayAnchor(null)}
+        onConfirm={(reason) => { onDelay({ id: task.id, reason }); setDelayAnchor(null) }}
+      />
     </Box>
   )
 }
@@ -144,11 +188,12 @@ export default function TasksPage() {
   const [creating, setCreating]       = useState(false)
   const containerRef                  = useStaggerAnimation()
 
-  const { tasks, isLoading, createTask, updateTask, toggleTask, moveTask, deleteTask } = useTasks(filters)
+  const { tasks, isLoading, createTask, updateTask, toggleTask, moveTask, delayTask, deleteTask } = useTasks(filters)
 
   const stats = {
     total:  tasks.length,
     done:   tasks.filter((t) => t.status === 'done').length,
+    delayed: tasks.filter((t) => t.status === 'delayed').length,
     urgent: tasks.filter((t) => t.priority === 'urgent' && t.status !== 'done').length,
     overdue: tasks.filter((t) => t.due_date && isPast(new Date(t.due_date)) && t.status !== 'done').length,
   }
@@ -199,6 +244,9 @@ export default function TasksPage() {
             {stats.overdue > 0 && (
               <Typography sx={{ fontSize: '0.82rem', color: tokens.status.error, fontWeight: 600 }}>{stats.overdue} overdue</Typography>
             )}
+            {stats.delayed > 0 && (
+              <Typography sx={{ fontSize: '0.82rem', color: tokens.status.warning, fontWeight: 600 }}>{stats.delayed} delayed</Typography>
+            )}
           </Box>
         </Box>
 
@@ -239,6 +287,7 @@ export default function TasksPage() {
         {[
           { val: 'todo',        label: 'To Do'       },
           { val: 'in_progress', label: 'In Progress' },
+          { val: 'delayed',     label: 'Delayed'     },
           { val: 'done',        label: 'Done'        },
         ].map(({ val, label }) => (
           <Chip key={val} label={label} size="small"
@@ -293,12 +342,14 @@ export default function TasksPage() {
             </Box>
           ) : tasks.length > 60 ? (
             <VirtualList items={tasks} height={600}>
-              {(task) => <TaskRow key={task.id} task={task} onSelect={openDetail} onToggle={toggleTask} />}
+              {(task) => <TaskRow key={task.id} task={task} onSelect={openDetail} onToggle={toggleTask}
+                onDelay={delayTask} onMoveToProgress={(id) => moveTask({ id, status: 'in_progress' })} />}
             </VirtualList>
           ) : (
             <AnimatedList>
               {tasks.map((task) => (
-                <TaskRow key={task.id} task={task} onSelect={openDetail} onToggle={toggleTask} />
+                <TaskRow key={task.id} task={task} onSelect={openDetail} onToggle={toggleTask}
+                  onDelay={delayTask} onMoveToProgress={(id) => moveTask({ id, status: 'in_progress' })} />
               ))}
             </AnimatedList>
           )

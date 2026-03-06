@@ -26,13 +26,14 @@ import {
 import {
   DragIndicatorRounded, FiberManualRecordRounded,
   CheckCircleOutlineRounded, RadioButtonUncheckedRounded,
-  AddRounded,
+  AddRounded, ScheduleRounded,
 } from '@mui/icons-material'
 import { tokens } from '@/theme'
 
 const COLUMNS = [
   { id: 'todo',        label: 'To Do',       color: tokens.text.muted },
   { id: 'in_progress', label: 'In Progress',  color: tokens.gold[400] },
+  { id: 'delayed',     label: 'Delayed',      color: tokens.status.warning },
   { id: 'done',        label: 'Done',         color: tokens.status.success },
 ]
 
@@ -121,6 +122,16 @@ function TaskCardVisual({ task, overlay = false, style, nodeRef, handleProps }) 
                   {new Date(task.due_date).toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}
                 </Typography>
               )}
+            </Box>
+          )}
+
+          {/* Delay reason tag */}
+          {task.status === 'delayed' && task.delay_reason && (
+            <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.5, mt: 0.5 }}>
+              <ScheduleRounded sx={{ fontSize: 10, color: tokens.status.warning }} />
+              <Typography sx={{ fontSize: '0.66rem', color: tokens.status.warning, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                {task.delay_reason}
+              </Typography>
             </Box>
           )}
         </Box>

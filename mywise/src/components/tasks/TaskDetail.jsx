@@ -8,6 +8,8 @@ import {
   CheckCircleOutlineRounded, RadioButtonUncheckedRounded,
   AddRounded, CalendarTodayRounded, TimerRounded,
   FlagRounded, SubdirectoryArrowRightRounded,
+  PauseCircleOutlineRounded, PlayArrowRounded,
+  ScheduleRounded,
 } from '@mui/icons-material'
 import { motion, AnimatePresence } from 'framer-motion'
 import { format, isPast, isToday } from 'date-fns'
@@ -27,9 +29,11 @@ const PRIORITY_COLORS = {
 
 export default function TaskDetail({ taskId, onEdit, onDelete, onClose }) {
   const { data: task, isLoading } = useTask(taskId)
-  const { toggleTask, deleteTask, breakdownTask, isBreakingDown, createTask } = useTasks()
+  const { toggleTask, deleteTask, breakdownTask, isBreakingDown, createTask, moveTask, delayTask } = useTasks()
   const [newSubtask, setNewSubtask] = useState('')
   const [addingSubtask, setAddingSubtask] = useState(false)
+  const [delaying, setDelaying] = useState(false)
+  const [delayReason, setDelayReason] = useState('')
 
   if (isLoading) return (
     <Box sx={{ display: 'flex', justifyContent: 'center', py: 6 }}>
@@ -73,9 +77,9 @@ export default function TaskDetail({ taskId, onEdit, onDelete, onClose }) {
           sx={{ bgcolor: alpha(pc, 0.12), color: pc, fontWeight: 600, border: 'none', fontSize: '0.72rem' }}
         />
         <Chip
-          label={{ todo: 'To Do', in_progress: 'In Progress', done: 'Done' }[task.status] ?? task.status}
+          label={{ todo: 'To Do', in_progress: 'In Progress', done: 'Done', delayed: 'Delayed', cancelled: 'Cancelled' }[task.status] ?? task.status}
           size="small"
-          sx={{ bgcolor: task.status === 'done' ? alpha(tokens.status.success, 0.1) : tokens.bg.overlay, color: task.status === 'done' ? tokens.status.success : tokens.text.secondary, border: 'none' }}
+          sx={{ bgcolor: task.status === 'done' ? alpha(tokens.status.success, 0.1) : task.status === 'delayed' ? alpha(tokens.status.warning, 0.1) : tokens.bg.overlay, color: task.status === 'done' ? tokens.status.success : task.status === 'delayed' ? tokens.status.warning : tokens.text.secondary, border: 'none' }}
         />
         {task.life_areas && (
           <Chip label={task.life_areas.name} size="small" />
@@ -108,6 +112,16 @@ export default function TaskDetail({ taskId, onEdit, onDelete, onClose }) {
             {task.estimated_minutes >= 60
               ? `${Math.floor(task.estimated_minutes / 60)}h ${task.estimated_minutes % 60 > 0 ? `${task.estimated_minutes % 60}m` : ''}`
               : `${task.estimated_minutes}m`} estimated
+          </Typography>
+        </Box>
+      )}
+
+      {/* Delay reason */}
+      {task.status === 'delayed' && task.delay_reason && (
+        <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, mb: 2, p: 1.5, borderRadius: '8px', bgcolor: alpha(tokens.status.warning, 0.06), border: `1px solid ${alpha(tokens.status.warning, 0.15)}` }}>
+          <ScheduleRounded sx={{ fontSize: 14, color: tokens.status.warning }} />
+          <Typography sx={{ fontSize: '0.83rem', color: tokens.status.warning }}>
+            {task.delay_reason}
           </Typography>
         </Box>
       )}
@@ -241,6 +255,52 @@ export default function TaskDetail({ taskId, onEdit, onDelete, onClose }) {
         >
           {task.status === 'done' ? 'Mark Incomplete' : 'Mark Complete'}
         </Button>
+
+        {task.status !== 'in_progress' && task.status !== 'done' && (
+          <Button
+            variant="outlined"
+            size="small"
+            startIcon={<PlayArrowRounded sx={{ fontSize: 14 }} />}
+            onClick={() => { moveTask({ id: task.id, status: 'in_progress' }); onClose?.() }}
+            sx={{ color: tokens.gold[400], borderColor: alpha(tokens.gold[400], 0.4), '&:hover': { borderColor: tokens.gold[400], bgcolor: alpha(tokens.gold[400], 0.06) } }}
+          >
+            In Progress
+          </Button>
+        )}
+
+        {task.status !== 'delayed' && task.status !== 'done' && (
+          delaying ? (
+            <Box sx={{ display: 'flex', gap: 0.75, alignItems: 'center' }}>
+              <TextField
+                size="small" autoFocus
+                placeholder="Reason…"
+                value={delayReason}
+                onChange={(e) => setDelayReason(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') { delayTask({ id: task.id, reason: delayReason }); setDelaying(false); setDelayReason(''); onClose?.() }
+                  if (e.key === 'Escape') { setDelaying(false); setDelayReason('') }
+                }}
+                sx={{ width: 150, '& .MuiOutlinedInput-root': { fontSize: '0.82rem' } }}
+              />
+              <Button size="small" variant="contained"
+                onClick={() => { delayTask({ id: task.id, reason: delayReason }); setDelaying(false); setDelayReason(''); onClose?.() }}
+                sx={{ bgcolor: tokens.status.warning, '&:hover': { bgcolor: alpha(tokens.status.warning, 0.85) }, fontSize: '0.72rem' }}
+              >Delay</Button>
+              <Button size="small" variant="outlined" onClick={() => { setDelaying(false); setDelayReason('') }} sx={{ fontSize: '0.72rem' }}>Cancel</Button>
+            </Box>
+          ) : (
+            <Button
+              variant="outlined"
+              size="small"
+              startIcon={<PauseCircleOutlineRounded sx={{ fontSize: 14 }} />}
+              onClick={() => setDelaying(true)}
+              sx={{ color: tokens.status.warning, borderColor: alpha(tokens.status.warning, 0.4), '&:hover': { borderColor: tokens.status.warning, bgcolor: alpha(tokens.status.warning, 0.06) } }}
+            >
+              Delay
+            </Button>
+          )
+        )}
+
         <Button variant="outlined" size="small" onClick={() => onEdit?.(task)} startIcon={<EditRounded sx={{ fontSize: 14 }} />}>
           Edit
         </Button>

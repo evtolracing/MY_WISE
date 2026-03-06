@@ -172,13 +172,49 @@ export function useTasks(filters = {}) {
   // ── Move task (kanban status change) ────────────────────────────────────
   const moveTask = useMutation({
     mutationFn: async ({ id, status }) => {
+      const updates = {
+        status,
+        completed_at: status === 'done' ? new Date().toISOString() : null,
+      }
+      // Clear delay fields when moving out of delayed
+      if (status !== 'delayed') {
+        updates.delay_reason = null
+        updates.delayed_at = null
+      }
       const { error } = await supabase
         .from('tasks')
-        .update({ status, completed_at: status === 'done' ? new Date().toISOString() : null })
+        .update(updates)
         .eq('id', id)
       if (error) throw error
     },
     onSuccess: () => qc.invalidateQueries({ queryKey: taskKeys.all }),
+  })
+
+  // ── Delay task (with reason) ────────────────────────────────────────────
+  const delayTask = useMutation({
+    mutationFn: async ({ id, reason }) => {
+      const { error } = await supabase
+        .from('tasks')
+        .update({
+          status: 'delayed',
+          delay_reason: reason || null,
+          delayed_at: new Date().toISOString(),
+        })
+        .eq('id', id)
+      if (error) throw error
+    },
+    onMutate: async ({ id, reason }) => {
+      const prev = qc.getQueryData(taskKeys.list(filters))
+      qc.setQueryData(taskKeys.list(filters), (old = []) =>
+        old.map((t) => (t.id === id ? { ...t, status: 'delayed', delay_reason: reason } : t))
+      )
+      return { prev }
+    },
+    onError: (_, __, ctx) => qc.setQueryData(taskKeys.list(filters), ctx?.prev),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: taskKeys.all })
+      toast.success('Task delayed')
+    },
   })
 
   // ── AI breakdown: ask WISE to break a task into subtasks ─────────────────
@@ -259,6 +295,7 @@ export function useTasks(filters = {}) {
     toggleTask:  toggleTask.mutate,
     deleteTask:  deleteTask.mutate,
     moveTask:    moveTask.mutate,
+    delayTask:   delayTask.mutate,
     breakdownTask: breakdownTask.mutateAsync,
     isBreakingDown: breakdownTask.isPending,
   }
