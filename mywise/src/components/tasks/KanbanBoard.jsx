@@ -1,4 +1,4 @@
-import { useState, useCallback } from 'react'
+import { useState, useCallback, useEffect, useRef } from 'react'
 import {
   DndContext,
   DragOverlay,
@@ -7,7 +7,10 @@ import {
   useSensor,
   useSensors,
   closestCorners,
+  pointerWithin,
+  rectIntersection,
   defaultDropAnimationSideEffects,
+  useDroppable,
 } from '@dnd-kit/core'
 import {
   SortableContext,
@@ -40,26 +43,11 @@ const PRIORITY_DOT = {
   low:    tokens.text.muted,
 }
 
-// ─── Individual sortable task card ───────────────────────────────────────────
-function TaskCard({ task, overlay = false }) {
-  const {
-    attributes,
-    listeners,
-    setNodeRef,
-    transform,
-    transition,
-    isDragging,
-  } = useSortable({ id: task.id })
-
-  const style = {
-    transform: CSS.Transform.toString(transform),
-    transition,
-    opacity: isDragging && !overlay ? 0.35 : 1,
-  }
-
+// ─── Pure visual card (used in DragOverlay — must NOT call useSortable) ──────
+function TaskCardVisual({ task, overlay = false, style, nodeRef, handleProps }) {
   return (
     <Box
-      ref={setNodeRef}
+      ref={nodeRef}
       style={style}
       sx={{
         p: 1.75,
@@ -67,26 +55,22 @@ function TaskCard({ task, overlay = false }) {
         background: overlay ? tokens.bg.overlay : tokens.bg.surface,
         border: `1px solid ${overlay ? tokens.border.default : tokens.border.subtle}`,
         boxShadow: overlay ? '0 12px 40px rgba(0,0,0,0.55)' : 'none',
-        cursor: overlay ? 'grabbing' : 'default',
+        cursor: overlay ? 'grabbing' : 'grab',
         transform: overlay ? 'rotate(1.5deg)' : undefined,
-        transition: overlay ? 'none' : undefined,
         mb: 1,
         '&:hover': { borderColor: tokens.border.default },
         position: 'relative',
+        touchAction: 'none',
       }}
+      {...handleProps}
     >
       <Box sx={{ display: 'flex', alignItems: 'flex-start', gap: 1 }}>
-        {/* Drag handle */}
+        {/* Drag handle indicator */}
         <Box
-          {...attributes}
-          {...listeners}
           sx={{
-            cursor: 'grab',
             color: tokens.text.muted,
             mt: 0.15,
             flexShrink: 0,
-            '&:hover': { color: tokens.text.secondary },
-            touchAction: 'none',
           }}
         >
           <DragIndicatorRounded sx={{ fontSize: 14 }} />
@@ -145,20 +129,51 @@ function TaskCard({ task, overlay = false }) {
   )
 }
 
-// ─── Sortable column ─────────────────────────────────────────────────────────
+// ─── Sortable task card (used inside columns) ───────────────────────────────
+function TaskCard({ task }) {
+  const {
+    attributes,
+    listeners,
+    setNodeRef,
+    transform,
+    transition,
+    isDragging,
+  } = useSortable({ id: task.id })
+
+  const style = {
+    transform: CSS.Transform.toString(transform),
+    transition,
+    opacity: isDragging ? 0.35 : 1,
+  }
+
+  return (
+    <TaskCardVisual
+      task={task}
+      nodeRef={setNodeRef}
+      style={style}
+      handleProps={{ ...attributes, ...listeners }}
+    />
+  )
+}
+
+// ─── Droppable column ─────────────────────────────────────────────────────────
 function KanbanColumn({ column, tasks, onAddTask }) {
+  const { setNodeRef, isOver } = useDroppable({ id: column.id })
+
   return (
     <Box
+      ref={setNodeRef}
       sx={{
         flex: 1,
         minWidth: 260,
         maxWidth: 320,
         display: 'flex',
         flexDirection: 'column',
-        background: tokens.bg.surface,
-        border: `1px solid ${tokens.border.subtle}`,
+        background: isOver ? alpha(column.color, 0.04) : tokens.bg.surface,
+        border: `1px solid ${isOver ? alpha(column.color, 0.35) : tokens.border.subtle}`,
         borderRadius: '12px',
         overflow: 'hidden',
+        transition: 'background 0.15s, border-color 0.15s',
       }}
     >
       {/* Column header */}
@@ -237,9 +252,23 @@ const dropAnimation = {
   }),
 }
 
+// Custom collision: prefer pointerWithin (works great for nested containers),
+// fall back to closestCorners for edge cases (e.g. fast drags)
+function kanbanCollision(args) {
+  const pointerHits = pointerWithin(args)
+  if (pointerHits.length > 0) return pointerHits
+  return closestCorners(args)
+}
+
 export default function KanbanBoard({ initialTasks = [], onTaskMove, onAddTask }) {
   const [tasks, setTasks] = useState(initialTasks)
   const [activeTask, setActiveTask] = useState(null)
+  const originalStatusRef = useRef(null)
+
+  // Sync with external data changes (new tasks, deletions, etc.)
+  useEffect(() => {
+    setTasks(initialTasks)
+  }, [initialTasks])
 
   const sensors = useSensors(
     useSensor(PointerSensor, { activationConstraint: { distance: 6 } }),
@@ -251,52 +280,75 @@ export default function KanbanBoard({ initialTasks = [], onTaskMove, onAddTask }
     [tasks]
   )
 
+  // Resolve any over-target ID (column or task) to its column id
+  const findColumnId = useCallback(
+    (id) => {
+      if (COLUMNS.some((c) => c.id === id)) return id
+      const task = tasks.find((t) => t.id === id)
+      return task?.status ?? null
+    },
+    [tasks]
+  )
+
   function handleDragStart({ active }) {
-    setActiveTask(tasks.find((t) => t.id === active.id) ?? null)
+    const task = tasks.find((t) => t.id === active.id) ?? null
+    setActiveTask(task)
+    originalStatusRef.current = task?.status ?? null
   }
 
   function handleDragOver({ active, over }) {
     if (!over) return
-    const activeTask = tasks.find((t) => t.id === active.id)
-    const overColumn = COLUMNS.find((c) => c.id === over.id)
+    const overColId = findColumnId(over.id)
+    if (!overColId) return
 
-    // Dropped over a column directly
-    if (overColumn && activeTask?.status !== overColumn.id) {
+    const currentTask = tasks.find((t) => t.id === active.id)
+    if (currentTask && currentTask.status !== overColId) {
       setTasks((prev) =>
         prev.map((t) =>
-          t.id === active.id ? { ...t, status: overColumn.id } : t
+          t.id === active.id ? { ...t, status: overColId } : t
         )
       )
     }
   }
 
   function handleDragEnd({ active, over }) {
+    const draggedOriginalStatus = originalStatusRef.current
     setActiveTask(null)
+    originalStatusRef.current = null
+
     if (!over) return
 
-    const activeTask = tasks.find((t) => t.id === active.id)
-    const overTask   = tasks.find((t) => t.id === over.id)
+    const overColId = findColumnId(over.id)
+    if (!overColId) return
 
-    if (overTask && activeTask?.status === overTask.status) {
-      // Reorder within same column
-      const colTasks = getColumnTasks(activeTask.status)
-      const oldIdx   = colTasks.findIndex((t) => t.id === active.id)
-      const newIdx   = colTasks.findIndex((t) => t.id === over.id)
-      const reordered = arrayMove(colTasks, oldIdx, newIdx)
+    const currentTask = tasks.find((t) => t.id === active.id)
+    const overTask = tasks.find((t) => t.id === over.id)
 
-      setTasks((prev) => [
-        ...prev.filter((t) => t.status !== activeTask.status),
-        ...reordered,
-      ])
+    // Reorder within same column
+    if (overTask && currentTask?.status === overTask.status) {
+      const colTasks = getColumnTasks(currentTask.status)
+      const oldIdx = colTasks.findIndex((t) => t.id === active.id)
+      const newIdx = colTasks.findIndex((t) => t.id === over.id)
+      if (oldIdx !== newIdx) {
+        const reordered = arrayMove(colTasks, oldIdx, newIdx)
+        setTasks((prev) => [
+          ...prev.filter((t) => t.status !== currentTask.status),
+          ...reordered,
+        ])
+      }
     }
 
-    onTaskMove?.(active.id, activeTask?.status)
+    // Persist status change if column changed
+    const finalStatus = currentTask?.status ?? overColId
+    if (finalStatus !== draggedOriginalStatus) {
+      onTaskMove?.(active.id, finalStatus)
+    }
   }
 
   return (
     <DndContext
       sensors={sensors}
-      collisionDetection={closestCorners}
+      collisionDetection={kanbanCollision}
       onDragStart={handleDragStart}
       onDragOver={handleDragOver}
       onDragEnd={handleDragEnd}
@@ -313,7 +365,7 @@ export default function KanbanBoard({ initialTasks = [], onTaskMove, onAddTask }
       </Box>
 
       <DragOverlay dropAnimation={dropAnimation}>
-        {activeTask ? <TaskCard task={activeTask} overlay /> : null}
+        {activeTask ? <TaskCardVisual task={activeTask} overlay /> : null}
       </DragOverlay>
     </DndContext>
   )
