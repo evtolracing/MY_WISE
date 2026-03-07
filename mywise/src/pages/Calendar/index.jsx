@@ -110,7 +110,7 @@ export default function CalendarPage() {
     lastClickedIdRef.current = event.id
     setPopoverEvent(event)
     setPopoverAnchor(document.getElementById('calendar-root'))
-  }, [navigate, setSelectedTask, setTaskDrawerOpen, setSelectedGoal])
+  }, [navigate, setSelectedGoal])
 
   // Open task/goal detail from popover button
   const handleOpenItem = useCallback((event) => {
