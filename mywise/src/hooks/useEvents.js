@@ -295,6 +295,32 @@ export function useEvents(viewDate = new Date(), viewMode = 'month') {
   }
 }
 
+// ─── Today's calendar events (for dashboard "Today's Schedule") ──────────────
+export function useTodayEvents() {
+  const { user } = useAuthStore()
+  return useQuery({
+    queryKey: ['events', 'today'],
+    queryFn: async () => {
+      const todayStart = new Date()
+      todayStart.setHours(0, 0, 0, 0)
+      const todayEnd = new Date()
+      todayEnd.setHours(23, 59, 59, 999)
+
+      const { data, error } = await supabase
+        .from('events')
+        .select('*')
+        .gte('start_at', todayStart.toISOString())
+        .lte('start_at', todayEnd.toISOString())
+        .order('start_at')
+
+      if (error) throw error
+      return data ?? []
+    },
+    enabled: !!user,
+    staleTime: 60_000,
+  })
+}
+
 // ─── Upcoming events (for dashboard, WISE context) ───────────────────────────
 export function useUpcomingEvents(limit = 10) {
   const { user } = useAuthStore()

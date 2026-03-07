@@ -10,13 +10,13 @@ import {
   ArrowForwardRounded, AddRounded,
   CheckCircleOutlineRounded, RadioButtonUncheckedRounded,
   PauseCircleOutlineRounded, PlayArrowRounded, ScheduleRounded,
+  EventRounded,
 } from '@mui/icons-material'
 import {
   AreaChart, Area, XAxis, YAxis,
   ResponsiveContainer, Tooltip as RechartsTooltip,
 } from 'recharts'
 import { format, isToday, isTomorrow, isPast, startOfWeek, endOfWeek, differenceInMinutes, subDays, isSameDay } from 'date-fns'
-
 // Parse a date-only string ('2026-03-07') as local midnight, not UTC
 function isDateToday(dateStr) {
   if (!dateStr) return false
@@ -43,7 +43,7 @@ import { WiseTooltip } from '@/components/common/WiseTooltip'
 import AnimatedList from '@/components/common/AnimatedList'
 import { useTasks } from '@/hooks/useTasks'
 import { useGoals } from '@/hooks/useGoals'
-import { useUpcomingEvents } from '@/hooks/useEvents'
+import { useUpcomingEvents, useTodayEvents } from '@/hooks/useEvents'
 import { useAgents } from '@/hooks/useAgents'
 import { useSetAtom } from 'jotai'
 import { selectedTaskAtom, taskDrawerOpenAtom } from '@/store/atoms'
@@ -163,9 +163,11 @@ export default function Dashboard() {
   const { tasks, isLoading: tasksLoading }   = useTasks()
   const { goals, isLoading: goalsLoading }   = useGoals()
   const upcomingQuery                         = useUpcomingEvents(5)
+  const todayEventsQuery                      = useTodayEvents()
   const { agents, isLoading: agentsLoading } = useAgents()
-  const rawUpcoming  = upcomingQuery.data ?? []
-  const eventsLoading = upcomingQuery.isLoading
+  const rawUpcoming   = upcomingQuery.data ?? []
+  const eventsLoading  = upcomingQuery.isLoading
+  const todayEvents   = todayEventsQuery.data ?? []
 
   const now      = new Date()
   const hour     = now.getHours()
@@ -173,7 +175,7 @@ export default function Dashboard() {
   const name     = profile?.name ?? user?.email?.split('@')[0] ?? 'there'
 
   // ── Derived data ──────────────────────────────────────────────────────────
-  const todayTasks = useMemo(() =>
+  const todayTasksOnly = useMemo(() =>
     (tasks ?? []).filter((t) => {
       if (t.status === 'cancelled') return false
       // Tasks due today (fixes timezone: due_date is DATE not TIMESTAMP)
@@ -187,11 +189,31 @@ export default function Dashboard() {
       // Overdue tasks (past due and not done — still need attention today)
       if (t.due_date && isPast(new Date(t.due_date + 'T23:59:59')) && t.status !== 'done') return true
       return false
-    }).slice(0, 12),
+    }),
   [tasks])
 
-  const completedToday = todayTasks.filter((t) => t.status === 'done').length
-  const completionPct  = todayTasks.length > 0 ? Math.round((completedToday / todayTasks.length) * 100) : 0
+  // Merge today's calendar events with today's tasks into a unified schedule
+  const todaySchedule = useMemo(() => {
+    const taskItems = todayTasksOnly.map((t) => ({
+      ...t,
+      _scheduleType: 'task',
+      _sortTime: t.scheduled_at ? new Date(t.scheduled_at).getTime()
+        : t.due_date ? parseDateLocal(t.due_date).getTime() + 86400000 - 1 // end of day
+        : Infinity,
+    }))
+    const eventItems = todayEvents.map((e) => ({
+      ...e,
+      _scheduleType: 'event',
+      _sortTime: new Date(e.start_at).getTime(),
+    }))
+    return [...taskItems, ...eventItems]
+      .sort((a, b) => a._sortTime - b._sortTime)
+      .slice(0, 14)
+  }, [todayTasksOnly, todayEvents])
+
+  const completedToday = todayTasksOnly.filter((t) => t.status === 'done').length
+  const totalTodayTasks = todayTasksOnly.length
+  const completionPct  = totalTodayTasks > 0 ? Math.round((completedToday / totalTodayTasks) * 100) : 0
 
   const activeTasks = useMemo(() =>
     (tasks ?? []).filter((t) => t.status !== 'done' && t.status !== 'cancelled'),
@@ -305,7 +327,7 @@ export default function Dashboard() {
             <Typography sx={{ color: tokens.text.secondary, fontSize: '0.9rem' }}>
               {format(now, "EEEE, MMMM d · h:mm a")} {' · '}
               <Box component="span" sx={{ color: tokens.sage[300] }}>
-                {completedToday} of {todayTasks.length} tasks done today
+                {completedToday} of {totalTodayTasks} tasks done today
               </Box>
             </Typography>
           </Box>
@@ -437,63 +459,83 @@ export default function Dashboard() {
           </SectionCard>
         </Grid>
 
-        {/* Today's Tasks */}
+        {/* Today's Schedule (Tasks + Calendar Events) */}
         <Grid item xs={12} md={5} data-stagger>
-          <SectionCard title="Today's Tasks" actionLabel="All tasks" onAction={() => navigate('/tasks')}>
-            {tasksLoading ? (
+          <SectionCard title="Today's Schedule" actionLabel="Calendar" onAction={() => navigate('/calendar')}>
+            {(tasksLoading && todayEventsQuery.isLoading) ? (
               <Box sx={{ p: 2.5 }}>
                 {Array.from({ length: 3 }).map((_, i) => (
                   <Skeleton key={i} variant="text" sx={{ mb: 1 }} height={28} />
                 ))}
               </Box>
-            ) : todayTasks.length === 0 ? (
+            ) : todaySchedule.length === 0 ? (
               <Box sx={{ py: 4, textAlign: 'center' }}>
-                <Typography sx={{ fontSize: '0.83rem', color: tokens.text.muted }}>No tasks for today</Typography>
+                <Typography sx={{ fontSize: '0.83rem', color: tokens.text.muted }}>Nothing scheduled for today</Typography>
               </Box>
             ) : (
             <AnimatedList sx={{ py: 0.5 }}>
-              {todayTasks.map((task) => (
-                <Box key={task.id} onClick={() => { setSelectedTask(task); setTaskDrawerOpen(true); navigate('/tasks') }} sx={{
+              {todaySchedule.map((item) => {
+                const isEvent = item._scheduleType === 'event'
+                return (
+                <Box key={isEvent ? `evt-${item.id}` : item.id} onClick={() => {
+                  if (isEvent) { navigate('/calendar') }
+                  else { setSelectedTask(item); setTaskDrawerOpen(true); navigate('/tasks') }
+                }} sx={{
                   display: 'flex', alignItems: 'center', gap: 1.5,
                   px: 2.5, py: 1.25, cursor: 'pointer',
-                  transition: 'background 0.12s', opacity: task.status === 'done' ? 0.5 : 1,
+                  transition: 'background 0.12s',
+                  opacity: (!isEvent && item.status === 'done') ? 0.5 : 1,
                   '&:hover': { background: tokens.border.subtle },
                 }}>
-                  {task.status === 'done'
+                  {isEvent
+                    ? <EventRounded sx={{ fontSize: 16, color: item.color ?? tokens.gold[400], flexShrink: 0 }} />
+                    : item.status === 'done'
                     ? <CheckCircleOutlineRounded sx={{ fontSize: 16, color: tokens.status.success, flexShrink: 0 }} />
-                    : task.status === 'delayed'
+                    : item.status === 'delayed'
                     ? <PauseCircleOutlineRounded sx={{ fontSize: 16, color: tokens.status.warning, flexShrink: 0 }} />
-                    : task.status === 'in_progress'
+                    : item.status === 'in_progress'
                     ? <PlayArrowRounded sx={{ fontSize: 16, color: tokens.ice[400], flexShrink: 0 }} />
                     : <RadioButtonUncheckedRounded sx={{ fontSize: 16, color: tokens.text.muted, flexShrink: 0 }} />
                   }
                   <Typography sx={{
                     fontSize: '0.83rem', flex: 1, overflow: 'hidden',
-                    color: task.status === 'done' ? tokens.text.muted : task.status === 'delayed' ? tokens.status.warning : tokens.text.primary,
-                    textDecoration: task.status === 'done' ? 'line-through' : 'none',
-                    fontStyle: task.status === 'delayed' ? 'italic' : 'normal',
+                    color: isEvent ? tokens.text.primary
+                      : item.status === 'done' ? tokens.text.muted
+                      : item.status === 'delayed' ? tokens.status.warning
+                      : tokens.text.primary,
+                    textDecoration: (!isEvent && item.status === 'done') ? 'line-through' : 'none',
+                    fontStyle: (!isEvent && item.status === 'delayed') ? 'italic' : 'normal',
                     whiteSpace: 'nowrap', textOverflow: 'ellipsis',
                   }}>
-                    {task.title}
+                    {item.title}
                   </Typography>
                   <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, flexShrink: 0 }}>
-                    {task.scheduled_at && (
-                      <Typography sx={{ fontSize: '0.7rem', color: tokens.gold[400], fontWeight: 600 }}>
-                        {new Date(task.scheduled_at).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit', hour12: true })}
+                    {isEvent ? (
+                      <Typography sx={{ fontSize: '0.7rem', color: item.color ?? tokens.gold[400], fontWeight: 600 }}>
+                        {format(new Date(item.start_at), 'h:mm a')}
                       </Typography>
+                    ) : item.scheduled_at ? (
+                      <Typography sx={{ fontSize: '0.7rem', color: tokens.gold[400], fontWeight: 600 }}>
+                        {new Date(item.scheduled_at).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit', hour12: true })}
+                      </Typography>
+                    ) : null}
+                    {!isEvent && item.life_areas?.name && (
+                      <Chip label={item.life_areas.name} size="small" sx={{ height: 18, fontSize: '0.65rem', opacity: 0.7 }} />
                     )}
-                    {task.life_areas?.name && (
-                      <Chip label={task.life_areas.name} size="small" sx={{ height: 18, fontSize: '0.65rem', opacity: 0.7 }} />
+                    {isEvent ? (
+                      <Chip label={item.event_type ?? 'event'} size="small" sx={{ height: 18, fontSize: '0.65rem', opacity: 0.7, bgcolor: alpha(item.color ?? tokens.gold[400], 0.15) }} />
+                    ) : (
+                      <Box sx={{ width: 6, height: 6, borderRadius: '50%', bgcolor: PRIORITY_COLORS[item.priority] ?? tokens.text.muted }} />
                     )}
-                    <Box sx={{ width: 6, height: 6, borderRadius: '50%', bgcolor: PRIORITY_COLORS[task.priority] ?? tokens.text.muted }} />
-                    {task.status === 'delayed' && task.delay_reason && (
-                      <WiseTooltip content={task.delay_reason}>
+                    {!isEvent && item.status === 'delayed' && item.delay_reason && (
+                      <WiseTooltip content={item.delay_reason}>
                         <ScheduleRounded sx={{ fontSize: 13, color: tokens.status.warning, cursor: 'help' }} />
                       </WiseTooltip>
                     )}
                   </Box>
                 </Box>
-              ))}
+                )
+              })}
             </AnimatedList>
             )}
             <Box onClick={() => navigate('/tasks')} sx={{
