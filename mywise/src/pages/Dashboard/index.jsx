@@ -9,12 +9,13 @@ import {
   TrendingUpRounded, CalendarTodayRounded, AutoAwesomeRounded,
   ArrowForwardRounded, AddRounded,
   CheckCircleOutlineRounded, RadioButtonUncheckedRounded,
+  PauseCircleOutlineRounded, PlayArrowRounded, ScheduleRounded,
 } from '@mui/icons-material'
 import {
   AreaChart, Area, XAxis, YAxis,
   ResponsiveContainer, Tooltip as RechartsTooltip,
 } from 'recharts'
-import { format, isToday, isPast, startOfWeek, endOfWeek, differenceInMinutes, subDays, isSameDay } from 'date-fns'
+import { format, isToday, isTomorrow, isPast, startOfWeek, endOfWeek, differenceInMinutes, subDays, isSameDay } from 'date-fns'
 import { tokens } from '@/theme'
 import { useAuthStore } from '@/store/auth'
 import { useStaggerAnimation, useCountAnimation, gsap } from '@/lib/gsap'
@@ -170,6 +171,14 @@ export default function Dashboard() {
     (tasks ?? []).filter((t) => t.status !== 'done' && t.status !== 'cancelled'),
   [tasks])
 
+  const delayedTasks = useMemo(() =>
+    (tasks ?? []).filter((t) => t.status === 'delayed'),
+  [tasks])
+
+  const inProgressTasks = useMemo(() =>
+    (tasks ?? []).filter((t) => t.status === 'in_progress'),
+  [tasks])
+
   const activeGoals = useMemo(() =>
     (goals ?? []).filter((g) => g.status === 'active'),
   [goals])
@@ -223,7 +232,7 @@ export default function Dashboard() {
   }, [activeGoals])
 
   const overdueTasks = (tasks ?? []).filter((t) =>
-    t.due_date && isPast(new Date(t.due_date)) && t.status !== 'done' && t.status !== 'cancelled'
+    t.due_date && isPast(new Date(t.due_date)) && !isToday(new Date(t.due_date)) && t.status !== 'done' && t.status !== 'cancelled'
   ).length
 
   useEffect(() => {
@@ -310,10 +319,13 @@ export default function Dashboard() {
               <Box component="span" onClick={() => navigate('/tasks')} sx={{ color: tokens.gold[400], fontWeight: 600, cursor: 'pointer', '&:hover': { textDecoration: 'underline' } }}>{activeTasks.length} active tasks</Box>{' '}
               and{' '}
               <Box component="span" onClick={() => navigate('/goals')} sx={{ color: tokens.sage[400], fontWeight: 600, cursor: 'pointer', '&:hover': { textDecoration: 'underline' } }}>{activeGoals.length} active goals</Box>.
-              {overdueTasks > 0 && (
-                <>{' '}<Box component="span" onClick={() => navigate('/tasks')} sx={{ color: tokens.status.error, fontWeight: 600, cursor: 'pointer', '&:hover': { textDecoration: 'underline' } }}>{overdueTasks} overdue</Box> — consider prioritizing those.</>
+              {delayedTasks.length > 0 && (
+                <>{' '}<Box component="span" onClick={() => navigate('/tasks')} sx={{ color: tokens.status.warning, fontWeight: 600, cursor: 'pointer', '&:hover': { textDecoration: 'underline' } }}>{delayedTasks.length} delayed</Box> —{' '}</>
               )}
-              {overdueTasks === 0 && ' Everything is on track!'}
+              {overdueTasks > 0 && (
+                <>{delayedTasks.length === 0 ? ' ' : ''}<Box component="span" onClick={() => navigate('/tasks')} sx={{ color: tokens.status.error, fontWeight: 600, cursor: 'pointer', '&:hover': { textDecoration: 'underline' } }}>{overdueTasks} overdue</Box>.{' '}</>
+              )}
+              {overdueTasks > 0 || delayedTasks.length > 0 ? 'Consider prioritizing those.' : ' Everything is on track!'}
             </Typography>
           </Box>
           <Chip label="Ask WISE" size="small" onClick={() => navigate('/chat')} sx={{
@@ -327,9 +339,9 @@ export default function Dashboard() {
       {/* Stat cards */}
       <Grid container spacing={2} sx={{ mb: 3 }}>
         {[
-          { icon: TaskAltRounded,     label: 'Active Tasks',       value: String(activeTasks.length),   sub: overdueTasks > 0 ? `${overdueTasks} overdue` : 'All on track',  color: tokens.gold[400],      delay: 0.0,  onClick: () => navigate('/tasks')  },
+          { icon: TaskAltRounded,     label: 'Active Tasks',       value: String(activeTasks.length),   sub: [overdueTasks > 0 && `${overdueTasks} overdue`, delayedTasks.length > 0 && `${delayedTasks.length} delayed`, inProgressTasks.length > 0 && `${inProgressTasks.length} in progress`].filter(Boolean).join(' · ') || 'All on track',  color: tokens.gold[400],      delay: 0.0,  onClick: () => navigate('/tasks')  },
           { icon: TrackChangesRounded,label: 'Active Goals',       value: String(activeGoals.length),   sub: nearComplete > 0 ? `${nearComplete} near completion` : '',       color: tokens.sage[400],      delay: 0.07, onClick: () => navigate('/goals')  },
-          { icon: SmartToyRounded,    label: 'Agents',             value: String(activeAgents.length),  sub: `${activeAgents.length} configured`,                             color: tokens.ice[400],       delay: 0.14, onClick: () => navigate('/agents') },
+          { icon: SmartToyRounded,    label: 'Agents',             value: String(activeAgents.length),  sub: activeAgents.filter(a => a.trigger_type === 'schedule').length > 0 ? `${activeAgents.filter(a => a.trigger_type === 'schedule').length} scheduled` : 'All manual',  color: tokens.ice[400],       delay: 0.14, onClick: () => navigate('/agents') },
           { icon: CalendarTodayRounded,label: 'Upcoming Events',   value: String(upcomingEvents.length),sub: upcomingEvents.length > 0 ? `Next: ${upcomingEvents[0]?.title?.slice(0, 20) ?? ''}` : 'None scheduled', color: tokens.status.success, delay: 0.21, onClick: () => navigate('/calendar') },
         ].map((stat) => (
           <Grid item xs={6} md={3} key={stat.label}>
@@ -421,12 +433,17 @@ export default function Dashboard() {
                 }}>
                   {task.status === 'done'
                     ? <CheckCircleOutlineRounded sx={{ fontSize: 16, color: tokens.status.success, flexShrink: 0 }} />
+                    : task.status === 'delayed'
+                    ? <PauseCircleOutlineRounded sx={{ fontSize: 16, color: tokens.status.warning, flexShrink: 0 }} />
+                    : task.status === 'in_progress'
+                    ? <PlayArrowRounded sx={{ fontSize: 16, color: tokens.ice[400], flexShrink: 0 }} />
                     : <RadioButtonUncheckedRounded sx={{ fontSize: 16, color: tokens.text.muted, flexShrink: 0 }} />
                   }
                   <Typography sx={{
                     fontSize: '0.83rem', flex: 1, overflow: 'hidden',
-                    color: task.status === 'done' ? tokens.text.muted : tokens.text.primary,
+                    color: task.status === 'done' ? tokens.text.muted : task.status === 'delayed' ? tokens.status.warning : tokens.text.primary,
                     textDecoration: task.status === 'done' ? 'line-through' : 'none',
+                    fontStyle: task.status === 'delayed' ? 'italic' : 'normal',
                     whiteSpace: 'nowrap', textOverflow: 'ellipsis',
                   }}>
                     {task.title}
@@ -436,6 +453,11 @@ export default function Dashboard() {
                       <Chip label={task.life_areas.name} size="small" sx={{ height: 18, fontSize: '0.65rem', opacity: 0.7 }} />
                     )}
                     <Box sx={{ width: 6, height: 6, borderRadius: '50%', bgcolor: PRIORITY_COLORS[task.priority] ?? tokens.text.muted }} />
+                    {task.status === 'delayed' && task.delay_reason && (
+                      <WiseTooltip content={task.delay_reason}>
+                        <ScheduleRounded sx={{ fontSize: 13, color: tokens.status.warning, cursor: 'help' }} />
+                      </WiseTooltip>
+                    )}
                   </Box>
                 </Box>
               ))}
@@ -488,7 +510,7 @@ export default function Dashboard() {
                         {event.title}
                       </Typography>
                       <Typography variant="caption">
-                        {event.today ? 'Today' : 'Tomorrow'} · {event.time} · {event.duration}
+                        {event.today ? 'Today' : isTomorrow(new Date(event.start_at)) ? 'Tomorrow' : format(new Date(event.start_at), 'EEE, MMM d')} · {event.time} · {event.duration}
                       </Typography>
                     </Box>
                   </Box>
