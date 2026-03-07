@@ -28,8 +28,9 @@ export const useAuthStore = create((set, get) => ({
           refresh_token: session.provider_refresh_token ?? null,
           expires_at:    Date.now() + 3600 * 1000,
         },
-        status:      'connected',
+        status:       'connected',
         last_sync_at: new Date().toISOString(),
+        last_synced:  new Date().toISOString(),
       }, { onConflict: 'user_id,provider' })
       if (error) console.error('[auth] Failed to persist provider tokens:', error)
       else console.log('[auth] Google provider tokens persisted')

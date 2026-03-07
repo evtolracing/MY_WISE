@@ -39,6 +39,11 @@ function AuthProvider({ children }) {
         setSession(session)
         useAuthStore.setState({ loading: false, initialized: true })
         if (session?.user) {
+          // Persist Google OAuth tokens when they appear (only available
+          // on the SIGNED_IN event right after OAuth redirect)
+          if (session.provider_token) {
+            useAuthStore.getState().persistProviderTokens(session)
+          }
           await loadProfile(session.user.id)
           queryClient.invalidateQueries()
         } else {
