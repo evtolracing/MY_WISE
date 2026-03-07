@@ -258,7 +258,7 @@ Current time: ${now}
 User: ${profile?.name || 'User'} (${profile?.timezone || 'UTC'})
 
 ## Active Tasks (${tasks?.length || 0} total)
-${tasks?.slice(0, 10).map(t => `- [${t.status}] ${t.title} (${t.priority}) ${t.due_date ? `due ${t.due_date}` : ''} ${t.scheduled_at ? `scheduled ${t.scheduled_at}` : ''}`).join('\n') || 'No tasks loaded'}
+${tasks?.slice(0, 15).map(t => `- [id:${t.id}] [${t.status}] ${t.title} (${t.priority}) ${t.due_date ? `due ${t.due_date}` : ''} ${t.scheduled_at ? `scheduled ${t.scheduled_at}` : 'no time set'}`).join('\n') || 'No tasks loaded'}
 
 ## Upcoming Events (next 7 days)
 ${events?.slice(0, 5).map(e => `- ${e.title}: ${e.start_at}`).join('\n') || 'No events loaded'}
@@ -279,9 +279,10 @@ When a user says something that implies an action ("remind me to...", "add that 
 
 ## CRITICAL: Rescheduling vs Creating
 - NEVER use create_task to reschedule existing tasks. That creates duplicates.
-- To reschedule ONE task: use update_task with scheduled_at set to the new ISO 8601 datetime.
-- To reschedule MULTIPLE tasks: first call get_tasks to get their IDs, then call bulk_reschedule_tasks with an array of {task_id, scheduled_at} pairs.
+- To reschedule ONE task: use update_task with task_id (from the [id:xxx] in the task list above) and scheduled_at set to the new ISO 8601 datetime.
+- To reschedule MULTIPLE tasks: use bulk_reschedule_tasks with an array of {task_id, scheduled_at} pairs. The task IDs are shown as [id:xxx] in the task list above.
 - When the user says "move", "reschedule", "change time", "set to 3pm", etc. — that means UPDATE, not CREATE.
+- ALWAYS use the task IDs from the Active Tasks list above. Never guess IDs.
 
 ## Rules
 1. Never say "I'm an AI" or "As an AI" — you're WISE, their personal assistant.

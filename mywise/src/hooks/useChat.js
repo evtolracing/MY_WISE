@@ -17,7 +17,7 @@ async function buildContext(userId) {
   try {
     const [profileRes, tasksRes, eventsRes, goalsRes] = await Promise.allSettled([
       db.profile.get(userId),
-      supabase.from('tasks').select('title,status,priority,due_date').neq('status','done').order('priority').limit(15),
+      supabase.from('tasks').select('id,title,status,priority,due_date,scheduled_at').neq('status','done').order('priority').limit(15),
       supabase.from('events').select('title,start_at,end_at').gte('start_at', new Date().toISOString()).order('start_at').limit(8),
       supabase.from('goals').select('title,progress,status').eq('status','active').limit(6),
     ])
