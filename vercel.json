@@ -1,0 +1,8 @@
+{
+  "buildCommand": "cd mywise && npm install && npm run build",
+  "outputDirectory": "mywise/dist",
+  "framework": "vite",
+  "rewrites": [
+    { "source": "/(.*)", "destination": "/index.html" }
+  ]
+}
