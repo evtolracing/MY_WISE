@@ -154,6 +154,16 @@ function TaskRow({ task, onSelect, onToggle, onDelay, onMoveToProgress }) {
           sx={{ height: 20, fontSize: '0.68rem', flexShrink: 0, display: { xs: 'none', md: 'flex' } }} />
       )}
 
+      {/* Scheduled time */}
+      {task.scheduled_at && (
+        <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.4, flexShrink: 0 }}>
+          <ScheduleRounded sx={{ fontSize: 11, color: tokens.gold[400] }} />
+          <Typography sx={{ fontSize: '0.72rem', fontWeight: 600, color: tokens.gold[400] }}>
+            {new Date(task.scheduled_at).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit', hour12: true })}
+          </Typography>
+        </Box>
+      )}
+
       {/* Due date */}
       {task.due_date && (
         <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.5, flexShrink: 0, minWidth: 68 }}>

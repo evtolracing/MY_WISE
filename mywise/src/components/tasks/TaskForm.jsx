@@ -7,7 +7,7 @@ import {
 import {
   FlagRounded, CalendarTodayRounded, LabelRounded,
   AutoAwesomeRounded, AddRounded, CloseRounded,
-  TimerRounded,
+  TimerRounded, ScheduleRounded,
 } from '@mui/icons-material'
 import { tokens } from '@/theme'
 import { useGoals } from '@/hooks/useGoals'
@@ -27,6 +27,14 @@ const STATUSES = [
 
 const LIFE_AREAS = ['Work', 'Health', 'Learning', 'Finance', 'Family', 'Social']
 
+// Convert ISO timestamp to datetime-local value (YYYY-MM-DDTHH:MM)
+function toDatetimeLocal(iso) {
+  if (!iso) return ''
+  const d = new Date(iso)
+  const pad = (n) => String(n).padStart(2, '0')
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`
+}
+
 export default function TaskForm({ task, onSave, onCancel, loading }) {
   const [form, setForm] = useState({
     title:             task?.title             ?? '',
@@ -34,6 +42,7 @@ export default function TaskForm({ task, onSave, onCancel, loading }) {
     status:            task?.status            ?? 'todo',
     priority:          task?.priority          ?? 'medium',
     due_date:          task?.due_date          ?? '',
+    scheduled_at:      toDatetimeLocal(task?.scheduled_at) ?? '',
     area:              task?.area              ?? '',
     estimated_minutes: task?.estimated_minutes ?? '',
     tags:              task?.tags              ?? [],
@@ -58,6 +67,7 @@ export default function TaskForm({ task, onSave, onCancel, loading }) {
       status:            form.status,
       priority:          form.priority,
       due_date:          form.due_date || null,
+      scheduled_at:      form.scheduled_at ? new Date(form.scheduled_at).toISOString() : null,
       tags:              form.tags,
       estimated_minutes: form.estimated_minutes ? Number(form.estimated_minutes) : null,
     })
@@ -134,7 +144,7 @@ export default function TaskForm({ task, onSave, onCancel, loading }) {
         </ToggleButtonGroup>
       </Box>
 
-      {/* Due date + Time estimate — row */}
+      {/* Due date + Scheduled time */}
       <Box sx={{ display: 'flex', gap: 2 }}>
         <TextField
           label="Due date"
@@ -146,15 +156,26 @@ export default function TaskForm({ task, onSave, onCancel, loading }) {
           sx={{ flex: 1 }}
         />
         <TextField
-          label="Est. minutes"
-          type="number"
-          value={form.estimated_minutes}
-          onChange={(e) => set('estimated_minutes', e.target.value)}
-          InputProps={{ startAdornment: <TimerRounded sx={{ fontSize: 15, color: tokens.text.muted, mr: 1 }} /> }}
-          inputProps={{ min: 0, step: 15 }}
+          label="Scheduled time"
+          type="datetime-local"
+          value={form.scheduled_at}
+          onChange={(e) => set('scheduled_at', e.target.value)}
+          InputLabelProps={{ shrink: true }}
+          InputProps={{ startAdornment: <ScheduleRounded sx={{ fontSize: 15, color: tokens.gold[400], mr: 1 }} /> }}
           sx={{ flex: 1 }}
         />
       </Box>
+
+      {/* Time estimate */}
+      <TextField
+        label="Est. minutes"
+        type="number"
+        value={form.estimated_minutes}
+        onChange={(e) => set('estimated_minutes', e.target.value)}
+        InputProps={{ startAdornment: <TimerRounded sx={{ fontSize: 15, color: tokens.text.muted, mr: 1 }} /> }}
+        inputProps={{ min: 0, step: 15 }}
+        sx={{ maxWidth: 180 }}
+      />
 
       {/* Life area */}
       <Box>

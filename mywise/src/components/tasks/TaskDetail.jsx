@@ -104,6 +104,16 @@ export default function TaskDetail({ taskId, onEdit, onDelete, onClose }) {
         </Box>
       )}
 
+      {/* Scheduled time */}
+      {task.scheduled_at && (
+        <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, mb: 2 }}>
+          <ScheduleRounded sx={{ fontSize: 14, color: tokens.gold[400] }} />
+          <Typography sx={{ fontSize: '0.83rem', color: tokens.gold[400], fontWeight: 600 }}>
+            Scheduled: {format(new Date(task.scheduled_at), 'EEEE, MMM d · h:mm a')}
+          </Typography>
+        </Box>
+      )}
+
       {/* Estimated time */}
       {task.estimated_minutes && (
         <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, mb: 2 }}>
