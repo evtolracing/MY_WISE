@@ -15,14 +15,32 @@ Deno.serve(async (req) => {
     const authHeader = req.headers.get('Authorization')
     if (!authHeader) return new Response('Unauthorized', { status: 401 })
 
+    // Use the service role key to validate the JWT — this is the recommended
+    // pattern for Supabase edge functions deployed with --no-verify-jwt.
+    // The gateway's built-in verify_jwt can reject tokens that are technically
+    // valid but have clock skew or are mid-refresh; doing it in-function with
+    // the service role is more reliable.
+    const supabaseAdmin = createClient(
+      Deno.env.get('SUPABASE_URL')!,
+      Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!,
+    )
+
+    const jwt = authHeader.replace('Bearer ', '')
+    const { data: { user }, error: authError } = await supabaseAdmin.auth.getUser(jwt)
+    if (authError || !user) {
+      console.error('Auth error:', authError?.message)
+      return new Response(JSON.stringify({ error: 'Unauthorized' }), {
+        status: 401,
+        headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+      })
+    }
+
+    // Row-level-security client scoped to the authenticated user
     const supabase = createClient(
       Deno.env.get('SUPABASE_URL')!,
       Deno.env.get('SUPABASE_ANON_KEY')!,
       { global: { headers: { Authorization: authHeader } } }
     )
-
-    const { data: { user } } = await supabase.auth.getUser()
-    if (!user) return new Response('Unauthorized', { status: 401 })
 
     const body = await req.json()
     const { action, calendarId = 'primary', daysBack = 30, daysForward = 90 } = body
@@ -31,12 +49,12 @@ Deno.serve(async (req) => {
     let providerToken = body.provider_token ?? null
 
     if (!providerToken) {
-      const { data: integration } = await supabase
+      const { data: integration } = await supabaseAdmin
         .from('integrations')
         .select('credentials')
         .eq('user_id', user.id)
         .eq('provider', 'google')
-        .single()
+        .maybeSingle()
 
       providerToken = integration?.credentials?.access_token ?? null
     }

@@ -228,7 +228,8 @@ export function useEvents(viewDate = new Date(), viewMode = 'month') {
   // ── Google Calendar sync ────────────────────────────────────────────────
   const syncGoogle = useMutation({
     mutationFn: async (calendarId = 'primary') => {
-      // Always get a fresh session token to avoid 401 from stale JWT
+      // Get fresh session — autoRefreshToken:true means getSession() will
+      // silently refresh an expired token if a refresh_token is available
       const { data: { session: freshSession } } = await supabase.auth.getSession()
       if (!freshSession?.access_token) throw new Error('Not authenticated')
 
