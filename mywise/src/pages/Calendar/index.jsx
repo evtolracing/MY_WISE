@@ -15,15 +15,14 @@ import { motion } from 'framer-motion'
 import { tokens } from '@/theme'
 import { useEvents } from '@/hooks/useEvents'
 import { MonthGrid, WeekGrid, EventDetail } from '@/components/calendar/CalendarGrid'
-import { selectedTaskAtom, taskDrawerOpenAtom, selectedGoalAtom } from '@/store/atoms'
+import { selectedGoalAtom } from '@/store/atoms'
 import EventForm from '@/components/calendar/EventForm'
+import TaskDetail from '@/components/tasks/TaskDetail'
 import { WiseDrawer } from '@/components/common/WiseDrawer'
 import { AgentPulse } from '@/components/common/SpringAnimations'
 
 export default function CalendarPage() {
   const navigate = useNavigate()
-  const setSelectedTask = useSetAtom(selectedTaskAtom)
-  const setTaskDrawerOpen = useSetAtom(taskDrawerOpenAtom)
   const setSelectedGoal = useSetAtom(selectedGoalAtom)
   const lastClickedIdRef = useRef(null)
 
@@ -36,6 +35,11 @@ export default function CalendarPage() {
   // Popover for event detail
   const [popoverAnchor, setPopoverAnchor] = useState(null)
   const [popoverEvent, setPopoverEvent]   = useState(null)
+
+  // Task detail drawer (opens on calendar without navigating away)
+  const [taskDrawerOpen, setTaskDrawerOpen] = useState(false)
+  const [taskDrawerTaskId, setTaskDrawerTaskId] = useState(null)
+  const [taskDrawerTitle, setTaskDrawerTitle] = useState('')
 
   const {
     events, isLoading,
@@ -84,16 +88,17 @@ export default function CalendarPage() {
     const isTask = event._calType === 'task'
     const isGoal = event._calType === 'goal'
 
-    // Second click on same task/goal → navigate to its page
+    // Second click on same task/goal → open detail drawer
     if (lastClickedIdRef.current === event.id && (isTask || isGoal)) {
       lastClickedIdRef.current = null
       setPopoverEvent(null)
       setPopoverAnchor(null)
 
       if (isTask) {
-        setSelectedTask(event._sourceData ?? { id: event._sourceId, title: event.title })
+        const taskId = event._sourceData?.id ?? event._sourceId
+        setTaskDrawerTaskId(taskId)
+        setTaskDrawerTitle(event.title)
         setTaskDrawerOpen(true)
-        navigate('/tasks')
       } else {
         setSelectedGoal(event._sourceData ?? { id: event._sourceId, title: event.title })
         navigate('/goals')
@@ -107,16 +112,17 @@ export default function CalendarPage() {
     setPopoverAnchor(document.getElementById('calendar-root'))
   }, [navigate, setSelectedTask, setTaskDrawerOpen, setSelectedGoal])
 
-  // Navigate to task/goal page from popover link
+  // Open task/goal detail from popover button
   const handleOpenItem = useCallback((event) => {
     setPopoverEvent(null)
     setPopoverAnchor(null)
     lastClickedIdRef.current = null
 
     if (event._calType === 'task') {
-      setSelectedTask(event._sourceData ?? { id: event._sourceId, title: event.title })
+      const taskId = event._sourceData?.id ?? event._sourceId
+      setTaskDrawerTaskId(taskId)
+      setTaskDrawerTitle(event.title)
       setTaskDrawerOpen(true)
-      navigate('/tasks')
     } else if (event._calType === 'goal') {
       setSelectedGoal(event._sourceData ?? { id: event._sourceId, title: event.title })
       navigate('/goals')
@@ -124,7 +130,7 @@ export default function CalendarPage() {
       // Regular event — navigate to tasks page
       navigate('/tasks')
     }
-  }, [navigate, setSelectedTask, setTaskDrawerOpen, setSelectedGoal])
+  }, [navigate, setSelectedGoal])
 
   const handleSave = (data) => {
     if (editingEvent) updateEvent({ id: editingEvent.id, ...data })
@@ -262,6 +268,24 @@ export default function CalendarPage() {
           onSave={handleSave}
           onCancel={() => setDrawerOpen(false)}
         />
+      </WiseDrawer>
+
+      {/* Task detail drawer — opens on calendar without leaving the page */}
+      <WiseDrawer
+        open={taskDrawerOpen}
+        onClose={() => { setTaskDrawerOpen(false); setTaskDrawerTaskId(null) }}
+        title={taskDrawerTitle}
+        side={isDesktop ? 'right' : 'bottom'}
+        snapPoints={[0.6, 0.95]}
+      >
+        {taskDrawerTaskId && (
+          <TaskDetail
+            taskId={taskDrawerTaskId}
+            onEdit={() => {}}
+            onDelete={() => { setTaskDrawerOpen(false); setTaskDrawerTaskId(null) }}
+            onClose={() => { setTaskDrawerOpen(false); setTaskDrawerTaskId(null) }}
+          />
+        )}
       </WiseDrawer>
 
     </Box>

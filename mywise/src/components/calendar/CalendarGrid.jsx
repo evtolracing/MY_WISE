@@ -431,7 +431,7 @@ export function EventDetail({ event, onEdit, onDelete, onOpenItem }) {
             textTransform: 'none',
           }}
         >
-          Open {isTask ? 'Task' : 'Goal'}
+          {isTask ? 'Manage Task' : 'Open Goal'}
         </Button>
       )}
     </Box>
