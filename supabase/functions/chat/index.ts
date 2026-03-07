@@ -309,6 +309,36 @@ async function executeTool(toolName, toolInput, supabaseClient, userId) {
         if (areas?.length) taskLifeAreaId = areas[0].id
       }
 
+      // ── DUPLICATE GUARD: if a task with this exact title already exists, UPDATE it instead ──
+      const { data: existing } = await supabaseClient
+        .from('tasks')
+        .select('id, title')
+        .eq('user_id', userId)
+        .ilike('title', toolInput.title.trim())
+        .neq('status', 'cancelled')
+        .limit(1)
+
+      if (existing?.length) {
+        // Update the existing task instead of creating a duplicate
+        const updateFields: Record<string, any> = { updated_at: new Date().toISOString() }
+        if (toolInput.priority)     updateFields.priority = toolInput.priority
+        if (toolInput.due_date)     updateFields.due_date = toolInput.due_date
+        if (toolInput.scheduled_at) updateFields.scheduled_at = toolInput.scheduled_at
+        if (toolInput.description)  updateFields.description = toolInput.description
+        if (toolInput.tags)         updateFields.tags = toolInput.tags
+        if (taskLifeAreaId)         updateFields.life_area_id = taskLifeAreaId
+
+        const { data, error } = await supabaseClient
+          .from('tasks')
+          .update(updateFields)
+          .eq('id', existing[0].id)
+          .select()
+          .single()
+
+        if (error) return { success: false, error: error.message }
+        return { success: true, task: data, message: `Updated existing task: "${existing[0].title}" (duplicate prevented)` }
+      }
+
       const { data, error } = await supabaseClient
         .from('tasks')
         .insert({
