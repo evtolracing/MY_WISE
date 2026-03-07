@@ -212,7 +212,7 @@ export function useChat(conversationId = null) {
               setActiveTools((prev) =>
                 prev.map((t) => t.name === event.name ? { ...t, status: 'done', result: event.result } : t)
               )
-              if (event.name === 'create_task' || event.name === 'get_tasks' || event.name === 'update_task' || event.name === 'delete_task')
+              if (event.name === 'create_task' || event.name === 'get_tasks' || event.name === 'update_task' || event.name === 'delete_task' || event.name === 'bulk_reschedule_tasks')
                 queryClient.invalidateQueries({ queryKey: ['tasks'] })
               if (event.name === 'create_event' || event.name === 'get_events' || event.name === 'update_event' || event.name === 'delete_event')
                 queryClient.invalidateQueries({ queryKey: ['events'] })

@@ -13,7 +13,7 @@ const corsHeaders = {
 const WISE_TOOLS = [
   {
     name: 'create_task',
-    description: 'Create a new task for the user. Use when user asks to add, create, or remember a task/todo.',
+    description: 'Create a BRAND NEW task that does not already exist. ONLY use when user asks to add/create a new task. NEVER use this to reschedule, move, or modify existing tasks — use update_task or bulk_reschedule_tasks instead.',
     input_schema: {
       type: 'object',
       properties: {
@@ -156,11 +156,12 @@ const WISE_TOOLS = [
   },
   {
     name: 'update_task',
-    description: 'Update an existing task. Use when user wants to reschedule, reprioritize, rename, change status, or modify any task field. Also use when user says "move task to", "reschedule", "mark as done", "change priority", etc.',
+    description: 'Update an existing task. Use when user wants to reschedule, reprioritize, rename, change status, or modify any task field. Also use when user says "move task to", "reschedule", "mark as done", "change priority", etc. For rescheduling MANY tasks at once, prefer bulk_reschedule_tasks.',
     input_schema: {
       type: 'object',
       properties: {
-        task_name:    { type: 'string', description: 'Current name or partial name of the task to find' },
+        task_id:      { type: 'string', description: 'UUID of the task (preferred — use this if you already have it from get_tasks)' },
+        task_name:    { type: 'string', description: 'Current name or partial name of the task to find (fallback if no task_id)' },
         title:        { type: 'string', description: 'New title (if renaming)' },
         status:       { type: 'string', enum: ['todo','in_progress','done','cancelled','delayed'], description: 'New status' },
         priority:     { type: 'string', enum: ['low','medium','high','urgent'], description: 'New priority' },
@@ -170,7 +171,7 @@ const WISE_TOOLS = [
         tags:         { type: 'array', items: { type: 'string' }, description: 'Updated tags' },
         life_area:    { type: 'string', description: 'Life area: Work, Health, Learning, Finance, Family, Social' },
       },
-      required: ['task_name'],
+      required: [],
     },
   },
   {
@@ -210,6 +211,29 @@ const WISE_TOOLS = [
         event_name: { type: 'string', description: 'Name or partial name of the event to delete' },
       },
       required: ['event_name'],
+    },
+  },
+  {
+    name: 'bulk_reschedule_tasks',
+    description: 'Reschedule multiple tasks at once. Use when user says "reschedule all my tasks", "move everything to tomorrow", or wants to set times for multiple tasks in one go. Call get_tasks first to get the task IDs, then pass them here.',
+    input_schema: {
+      type: 'object',
+      properties: {
+        updates: {
+          type: 'array',
+          description: 'Array of task updates — each with the task ID and new scheduled time',
+          items: {
+            type: 'object',
+            properties: {
+              task_id:      { type: 'string', description: 'UUID of the task from get_tasks' },
+              scheduled_at: { type: 'string', description: 'New scheduled datetime in ISO 8601' },
+              due_date:     { type: 'string', description: 'New due date YYYY-MM-DD (optional)' },
+            },
+            required: ['task_id', 'scheduled_at'],
+          },
+        },
+      },
+      required: ['updates'],
     },
   },
 ]
@@ -252,8 +276,12 @@ You have tools to take real actions:
 - search_web — find current information
 
 When a user says something that implies an action ("remind me to...", "add that to my tasks", "reschedule my 3pm to 5pm", "move all my tasks to tomorrow"), USE THE APPROPRIATE TOOL — don't just acknowledge it. Take the action, then confirm what you did.
-When rescheduling tasks, ALWAYS use update_task with the scheduled_at field set to the new ISO 8601 datetime.
-When the user asks to reschedule multiple tasks, call get_tasks first, then update_task for each one.
+
+## CRITICAL: Rescheduling vs Creating
+- NEVER use create_task to reschedule existing tasks. That creates duplicates.
+- To reschedule ONE task: use update_task with scheduled_at set to the new ISO 8601 datetime.
+- To reschedule MULTIPLE tasks: first call get_tasks to get their IDs, then call bulk_reschedule_tasks with an array of {task_id, scheduled_at} pairs.
+- When the user says "move", "reschedule", "change time", "set to 3pm", etc. — that means UPDATE, not CREATE.
 
 ## Rules
 1. Never say "I'm an AI" or "As an AI" — you're WISE, their personal assistant.
@@ -492,16 +520,31 @@ async function executeTool(toolName, toolInput, supabaseClient, userId) {
     }
 
     case 'update_task': {
-      // Find task by partial name match
-      const { data: matchedTasks } = await supabaseClient
-        .from('tasks')
-        .select('*')
-        .ilike('title', `%${toolInput.task_name}%`)
-        .neq('status', 'cancelled')
-        .order('created_at', { ascending: false })
-        .limit(5)
+      let matchedTasks = []
 
-      if (!matchedTasks?.length) return { success: false, error: `No task found matching "${toolInput.task_name}"` }
+      // Prefer lookup by UUID if provided
+      if (toolInput.task_id) {
+        const { data } = await supabaseClient
+          .from('tasks')
+          .select('*')
+          .eq('id', toolInput.task_id)
+          .limit(1)
+        if (data?.length) matchedTasks = data
+      }
+
+      // Fallback to partial name match
+      if (!matchedTasks.length && toolInput.task_name) {
+        const { data } = await supabaseClient
+          .from('tasks')
+          .select('*')
+          .ilike('title', `%${toolInput.task_name}%`)
+          .neq('status', 'cancelled')
+          .order('created_at', { ascending: false })
+          .limit(5)
+        if (data?.length) matchedTasks = data
+      }
+
+      if (!matchedTasks.length) return { success: false, error: `No task found matching "${toolInput.task_name || toolInput.task_id}"` }
 
       // Build update object with only provided fields
       const updates: Record<string, any> = { updated_at: new Date().toISOString() }
@@ -617,6 +660,41 @@ async function executeTool(toolName, toolInput, supabaseClient, userId) {
       return { success: true, message: `Deleted event "${eventsToDelete[0].title}"` }
     }
 
+    case 'bulk_reschedule_tasks': {
+      if (!toolInput.updates?.length) return { success: false, error: 'No task updates provided' }
+
+      const results = []
+      for (const item of toolInput.updates) {
+        const updateFields: Record<string, any> = {
+          scheduled_at: item.scheduled_at,
+          updated_at:   new Date().toISOString(),
+        }
+        if (item.due_date) updateFields.due_date = item.due_date
+
+        const { data, error } = await supabaseClient
+          .from('tasks')
+          .update(updateFields)
+          .eq('id', item.task_id)
+          .select('id, title, scheduled_at, due_date')
+          .single()
+
+        if (error) {
+          results.push({ task_id: item.task_id, success: false, error: error.message })
+        } else {
+          results.push({ task_id: data.id, title: data.title, success: true, scheduled_at: data.scheduled_at })
+        }
+      }
+
+      const successCount = results.filter(r => r.success).length
+      return {
+        success: true,
+        updated_count: successCount,
+        total:         toolInput.updates.length,
+        tasks:         results,
+        message:       `Rescheduled ${successCount} of ${toolInput.updates.length} tasks`,
+      }
+    }
+
     case 'search_web': {
       const braveKey = Deno.env.get('BRAVE_SEARCH_API_KEY')
       if (!braveKey) {
@@ -723,7 +801,7 @@ Deno.serve(async (req) => {
       try {
         let currentMessages = [...messages]
         let iterationCount  = 0
-        const MAX_ITERATIONS = 6
+        const MAX_ITERATIONS = 12
 
         // Sanitize messages — strip any extra fields from tool_use blocks
         // that could have leaked from a previous streaming accumulation
