@@ -17,12 +17,13 @@ const WISE_TOOLS = [
     input_schema: {
       type: 'object',
       properties: {
-        title:       { type: 'string', description: 'Clear, actionable task title' },
-        priority:    { type: 'string', enum: ['low','medium','high','urgent'], description: 'Task priority level' },
-        due_date:    { type: 'string', description: 'Due date in YYYY-MM-DD format, if mentioned' },
-        life_area:   { type: 'string', description: 'Life area: Work, Health, Learning, Finance, Family, Social' },
-        description: { type: 'string', description: 'Additional context or notes for the task' },
-        tags:        { type: 'array', items: { type: 'string' }, description: 'Relevant tags' },
+        title:        { type: 'string', description: 'Clear, actionable task title' },
+        priority:     { type: 'string', enum: ['low','medium','high','urgent'], description: 'Task priority level' },
+        due_date:     { type: 'string', description: 'Due date in YYYY-MM-DD format, if mentioned' },
+        scheduled_at: { type: 'string', description: 'Specific scheduled datetime in ISO 8601 (e.g. 2025-03-10T14:00:00Z). Use when the user wants a task at a specific time.' },
+        life_area:    { type: 'string', description: 'Life area: Work, Health, Learning, Finance, Family, Social' },
+        description:  { type: 'string', description: 'Additional context or notes for the task' },
+        tags:         { type: 'array', items: { type: 'string' }, description: 'Relevant tags' },
       },
       required: ['title'],
     },
@@ -153,6 +154,64 @@ const WISE_TOOLS = [
       required: ['goal_name', 'title'],
     },
   },
+  {
+    name: 'update_task',
+    description: 'Update an existing task. Use when user wants to reschedule, reprioritize, rename, change status, or modify any task field. Also use when user says "move task to", "reschedule", "mark as done", "change priority", etc.',
+    input_schema: {
+      type: 'object',
+      properties: {
+        task_name:    { type: 'string', description: 'Current name or partial name of the task to find' },
+        title:        { type: 'string', description: 'New title (if renaming)' },
+        status:       { type: 'string', enum: ['todo','in_progress','done','cancelled','delayed'], description: 'New status' },
+        priority:     { type: 'string', enum: ['low','medium','high','urgent'], description: 'New priority' },
+        due_date:     { type: 'string', description: 'New due date YYYY-MM-DD' },
+        scheduled_at: { type: 'string', description: 'New scheduled datetime in ISO 8601 (e.g. 2025-03-10T09:00:00Z). Use this to schedule a task at a specific time.' },
+        description:  { type: 'string', description: 'Updated description' },
+        tags:         { type: 'array', items: { type: 'string' }, description: 'Updated tags' },
+        life_area:    { type: 'string', description: 'Life area: Work, Health, Learning, Finance, Family, Social' },
+      },
+      required: ['task_name'],
+    },
+  },
+  {
+    name: 'update_event',
+    description: 'Update an existing calendar event. Use when user wants to reschedule, rename, move, or change details of an event.',
+    input_schema: {
+      type: 'object',
+      properties: {
+        event_name:  { type: 'string', description: 'Current name or partial name of the event to find' },
+        title:       { type: 'string', description: 'New event title' },
+        start_at:    { type: 'string', description: 'New start datetime ISO 8601' },
+        end_at:      { type: 'string', description: 'New end datetime ISO 8601' },
+        description: { type: 'string', description: 'Updated description' },
+        location:    { type: 'string', description: 'Updated location' },
+        all_day:     { type: 'boolean', description: 'Whether all-day event' },
+      },
+      required: ['event_name'],
+    },
+  },
+  {
+    name: 'delete_task',
+    description: 'Delete a task. Use when user wants to remove, cancel, or delete a task entirely.',
+    input_schema: {
+      type: 'object',
+      properties: {
+        task_name: { type: 'string', description: 'Name or partial name of the task to delete' },
+      },
+      required: ['task_name'],
+    },
+  },
+  {
+    name: 'delete_event',
+    description: 'Delete a calendar event. Use when user wants to remove or cancel an event.',
+    input_schema: {
+      type: 'object',
+      properties: {
+        event_name: { type: 'string', description: 'Name or partial name of the event to delete' },
+      },
+      required: ['event_name'],
+    },
+  },
 ]
 
 // ─── WISE System Prompt ───────────────────────────────────────────────────────
@@ -175,7 +234,7 @@ Current time: ${now}
 User: ${profile?.name || 'User'} (${profile?.timezone || 'UTC'})
 
 ## Active Tasks (${tasks?.length || 0} total)
-${tasks?.slice(0, 10).map(t => `- [${t.status}] ${t.title} (${t.priority}) ${t.due_date ? `due ${t.due_date}` : ''}`).join('\n') || 'No tasks loaded'}
+${tasks?.slice(0, 10).map(t => `- [${t.status}] ${t.title} (${t.priority}) ${t.due_date ? `due ${t.due_date}` : ''} ${t.scheduled_at ? `scheduled ${t.scheduled_at}` : ''}`).join('\n') || 'No tasks loaded'}
 
 ## Upcoming Events (next 7 days)
 ${events?.slice(0, 5).map(e => `- ${e.title}: ${e.start_at}`).join('\n') || 'No events loaded'}
@@ -185,14 +244,16 @@ ${goals?.slice(0, 6).map(g => `- ${g.title} (${g.progress}% complete)`).join('\n
 
 ## Your Capabilities
 You have tools to take real actions:
-- create_task / get_tasks — manage the user's task list
-- create_event / get_events — manage their calendar
+- create_task / get_tasks / update_task / delete_task — full CRUD on the user's task list. Use update_task to reschedule, reprioritize, rename, or change status. Set scheduled_at for specific time slots.
+- create_event / get_events / update_event / delete_event — full CRUD on calendar events. Use update_event to reschedule or modify events.
 - create_journal_entry — capture thoughts
-- update_goal_progress — track goal milestones
+- update_goal_progress / create_goal / get_goals / create_milestone — goal management
 - set_reminder — schedule notifications
 - search_web — find current information
 
-When a user says something that implies an action ("remind me to...", "add that to my tasks", "what's on my calendar"), USE THE TOOL — don't just acknowledge it. Take the action, then confirm what you did.
+When a user says something that implies an action ("remind me to...", "add that to my tasks", "reschedule my 3pm to 5pm", "move all my tasks to tomorrow"), USE THE APPROPRIATE TOOL — don't just acknowledge it. Take the action, then confirm what you did.
+When rescheduling tasks, ALWAYS use update_task with the scheduled_at field set to the new ISO 8601 datetime.
+When the user asks to reschedule multiple tasks, call get_tasks first, then update_task for each one.
 
 ## Rules
 1. Never say "I'm an AI" or "As an AI" — you're WISE, their personal assistant.
@@ -208,16 +269,30 @@ async function executeTool(toolName, toolInput, supabaseClient, userId) {
 
   switch (toolName) {
     case 'create_task': {
+      // Resolve life_area text to life_area_id FK
+      let taskLifeAreaId = null
+      if (toolInput.life_area) {
+        const { data: areas } = await supabaseClient
+          .from('life_areas')
+          .select('id')
+          .ilike('name', `%${toolInput.life_area}%`)
+          .limit(1)
+        if (areas?.length) taskLifeAreaId = areas[0].id
+      }
+
       const { data, error } = await supabaseClient
         .from('tasks')
         .insert({
-          title:       toolInput.title,
-          priority:    toolInput.priority || 'medium',
-          due_date:    toolInput.due_date || null,
-          description: toolInput.description || null,
-          tags:        toolInput.tags || [],
-          status:      'todo',
+          user_id:      userId,
+          title:        toolInput.title,
+          priority:     toolInput.priority || 'medium',
+          due_date:     toolInput.due_date || null,
+          scheduled_at: toolInput.scheduled_at || null,
+          description:  toolInput.description || null,
+          tags:         toolInput.tags || [],
+          status:       'todo',
           ai_generated: true,
+          life_area_id: taskLifeAreaId,
         })
         .select()
         .single()
@@ -230,6 +305,7 @@ async function executeTool(toolName, toolInput, supabaseClient, userId) {
       const { data, error } = await supabaseClient
         .from('events')
         .insert({
+          user_id:     userId,
           title:       toolInput.title,
           start_at:    toolInput.start_at,
           end_at:      toolInput.end_at,
@@ -281,6 +357,7 @@ async function executeTool(toolName, toolInput, supabaseClient, userId) {
       const { data, error } = await supabaseClient
         .from('journal_entries')
         .insert({
+          user_id: userId,
           title:   toolInput.title || null,
           content: toolInput.content,
           mood:    toolInput.mood || null,
@@ -318,6 +395,7 @@ async function executeTool(toolName, toolInput, supabaseClient, userId) {
       const { data, error } = await supabaseClient
         .from('reminders')
         .insert({
+          user_id:    userId,
           message:    toolInput.message,
           remind_at:  toolInput.remind_at,
           channel:    toolInput.channel || 'notification',
@@ -346,6 +424,7 @@ async function executeTool(toolName, toolInput, supabaseClient, userId) {
       const { data, error } = await supabaseClient
         .from('goals')
         .insert({
+          user_id:      userId,
           title:        toolInput.title,
           description:  toolInput.description || null,
           target_date:  toolInput.target_date || null,
@@ -410,6 +489,132 @@ async function executeTool(toolName, toolInput, supabaseClient, userId) {
 
       if (error) return { success: false, error: error.message }
       return { success: true, milestone: data, goal: goals[0].title, message: `Added milestone "${toolInput.title}" to goal "${goals[0].title}"` }
+    }
+
+    case 'update_task': {
+      // Find task by partial name match
+      const { data: matchedTasks } = await supabaseClient
+        .from('tasks')
+        .select('*')
+        .ilike('title', `%${toolInput.task_name}%`)
+        .neq('status', 'cancelled')
+        .order('created_at', { ascending: false })
+        .limit(5)
+
+      if (!matchedTasks?.length) return { success: false, error: `No task found matching "${toolInput.task_name}"` }
+
+      // Build update object with only provided fields
+      const updates: Record<string, any> = { updated_at: new Date().toISOString() }
+      if (toolInput.title)        updates.title = toolInput.title
+      if (toolInput.status)       updates.status = toolInput.status
+      if (toolInput.priority)     updates.priority = toolInput.priority
+      if (toolInput.due_date)     updates.due_date = toolInput.due_date
+      if (toolInput.scheduled_at) updates.scheduled_at = toolInput.scheduled_at
+      if (toolInput.description !== undefined) updates.description = toolInput.description
+      if (toolInput.tags)         updates.tags = toolInput.tags
+      if (toolInput.status === 'done') updates.completed_at = new Date().toISOString()
+
+      // Resolve life_area to life_area_id
+      if (toolInput.life_area) {
+        const { data: areas } = await supabaseClient
+          .from('life_areas')
+          .select('id')
+          .ilike('name', `%${toolInput.life_area}%`)
+          .limit(1)
+        if (areas?.length) updates.life_area_id = areas[0].id
+      }
+
+      // Update all matching tasks (handles "reschedule all my tasks")
+      const updatedResults = []
+      for (const task of matchedTasks) {
+        const { data, error } = await supabaseClient
+          .from('tasks')
+          .update(updates)
+          .eq('id', task.id)
+          .select()
+          .single()
+        if (error) {
+          updatedResults.push({ task: task.title, success: false, error: error.message })
+        } else {
+          updatedResults.push({ task: data.title, success: true, scheduled_at: data.scheduled_at, status: data.status })
+        }
+      }
+
+      return {
+        success: true,
+        updated_count: updatedResults.filter(r => r.success).length,
+        tasks: updatedResults,
+        message: matchedTasks.length === 1
+          ? `Updated task "${matchedTasks[0].title}"`
+          : `Updated ${updatedResults.filter(r => r.success).length} tasks matching "${toolInput.task_name}"`
+      }
+    }
+
+    case 'update_event': {
+      // Find event by partial name match
+      const { data: matchedEvents } = await supabaseClient
+        .from('events')
+        .select('*')
+        .ilike('title', `%${toolInput.event_name}%`)
+        .order('start_at', { ascending: true })
+        .limit(5)
+
+      if (!matchedEvents?.length) return { success: false, error: `No event found matching "${toolInput.event_name}"` }
+
+      const eventUpdates: Record<string, any> = { updated_at: new Date().toISOString() }
+      if (toolInput.title)       eventUpdates.title = toolInput.title
+      if (toolInput.start_at)    eventUpdates.start_at = toolInput.start_at
+      if (toolInput.end_at)      eventUpdates.end_at = toolInput.end_at
+      if (toolInput.description !== undefined) eventUpdates.description = toolInput.description
+      if (toolInput.location !== undefined)    eventUpdates.location = toolInput.location
+      if (toolInput.all_day !== undefined)     eventUpdates.all_day = toolInput.all_day
+
+      const { data, error } = await supabaseClient
+        .from('events')
+        .update(eventUpdates)
+        .eq('id', matchedEvents[0].id)
+        .select()
+        .single()
+
+      if (error) return { success: false, error: error.message }
+      return { success: true, event: data, message: `Updated event "${matchedEvents[0].title}"` }
+    }
+
+    case 'delete_task': {
+      const { data: tasksToDelete } = await supabaseClient
+        .from('tasks')
+        .select('id, title')
+        .ilike('title', `%${toolInput.task_name}%`)
+        .neq('status', 'cancelled')
+        .limit(1)
+
+      if (!tasksToDelete?.length) return { success: false, error: `No task found matching "${toolInput.task_name}"` }
+
+      const { error } = await supabaseClient
+        .from('tasks')
+        .delete()
+        .eq('id', tasksToDelete[0].id)
+
+      if (error) return { success: false, error: error.message }
+      return { success: true, message: `Deleted task "${tasksToDelete[0].title}"` }
+    }
+
+    case 'delete_event': {
+      const { data: eventsToDelete } = await supabaseClient
+        .from('events')
+        .select('id, title')
+        .ilike('title', `%${toolInput.event_name}%`)
+        .limit(1)
+
+      if (!eventsToDelete?.length) return { success: false, error: `No event found matching "${toolInput.event_name}"` }
+
+      const { error } = await supabaseClient
+        .from('events')
+        .delete()
+        .eq('id', eventsToDelete[0].id)
+
+      if (error) return { success: false, error: error.message }
+      return { success: true, message: `Deleted event "${eventsToDelete[0].title}"` }
     }
 
     case 'search_web': {
