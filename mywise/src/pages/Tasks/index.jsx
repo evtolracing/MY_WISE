@@ -249,9 +249,11 @@ export default function TasksPage() {
   const [drawerOpen, setDrawerOpen]   = useAtom(taskDrawerOpenAtom)
   const [drawerMode, setDrawerMode]   = useState('detail') // 'detail' | 'create' | 'edit'
   const [creating, setCreating]       = useState(false)
-  const containerRef                  = useStaggerAnimation()
 
-  const { tasks, isLoading, createTask, updateTask, toggleTask, moveTask, delayTask, deleteTask } = useTasks(filters)
+  const { tasks, isLoading, isFetching, createTask, updateTask, toggleTask, moveTask, delayTask, deleteTask } = useTasks(filters)
+
+  // Run stagger animation after tasks finish loading (not on mount when nothing is rendered)
+  const containerRef = useStaggerAnimation('[data-stagger]', [isLoading])
 
   const stats = {
     total:  tasks.length,
@@ -416,6 +418,21 @@ export default function TasksPage() {
               ))}
             </AnimatedList>
           )
+        ) : isLoading ? (
+          <Box sx={{ p: 2, height: 600, display: 'flex', gap: 2 }}>
+            {['To Do', 'In Progress', 'Delayed', 'Done'].map((label) => (
+              <Box key={label} sx={{ flex: 1, minWidth: 260, maxWidth: 320, borderRadius: '12px', border: `1px solid ${tokens.border.subtle}`, overflow: 'hidden' }}>
+                <Box sx={{ px: 2, py: 1.5, borderBottom: `1px solid ${tokens.border.subtle}` }}>
+                  <Skeleton variant="text" width={80} height={20} />
+                </Box>
+                <Box sx={{ p: 1.5 }}>
+                  {Array.from({ length: 3 }).map((_, i) => (
+                    <Skeleton key={i} variant="rounded" height={72} sx={{ mb: 1, borderRadius: '10px' }} />
+                  ))}
+                </Box>
+              </Box>
+            ))}
+          </Box>
         ) : (
           <Box sx={{ p: 2, height: 600 }}>
             <KanbanBoard

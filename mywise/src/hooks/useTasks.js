@@ -1,4 +1,5 @@
-import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
+import { useMemo, useRef } from 'react'
+import { useQuery, useMutation, useQueryClient, keepPreviousData } from '@tanstack/react-query'
 import { supabase } from '@/lib/supabase'
 import { useAuthStore } from '@/store/auth'
 import { toast } from '@/components/common/WiseToaster'
@@ -9,6 +10,30 @@ export const taskKeys = {
   list:    (filters) => ['tasks', 'list', filters],
   detail:  (id)      => ['tasks', 'detail', id],
   subtasks:(id)      => ['tasks', 'subtasks', id],
+}
+
+// Stable empty filters object — prevents new query key on every render
+const EMPTY_FILTERS = {}
+
+// ─── Helper: update a task in ALL cached list queries ────────────────────────
+function updateTaskInAllLists(qc, id, updater) {
+  qc.getQueriesData({ queryKey: ['tasks', 'list'] }).forEach(([key, data]) => {
+    if (!Array.isArray(data)) return
+    qc.setQueryData(key, data.map((t) => (t.id === id ? updater(t) : t)))
+  })
+}
+
+// ─── Helper: snapshot ALL list caches for rollback ──────────────────────────
+function snapshotAllLists(qc) {
+  const snapshots = []
+  qc.getQueriesData({ queryKey: ['tasks', 'list'] }).forEach(([key, data]) => {
+    snapshots.push({ key, data })
+  })
+  return snapshots
+}
+
+function rollbackAll(qc, snapshots) {
+  snapshots.forEach(({ key, data }) => qc.setQueryData(key, data))
 }
 
 // ─── Fetch tasks ──────────────────────────────────────────────────────────────
@@ -36,15 +61,19 @@ async function fetchTasks({ status, priority, lifeAreaId, search, parentId = nul
 }
 
 // ─── useTasks — main hook ─────────────────────────────────────────────────────
-export function useTasks(filters = {}) {
+export function useTasks(filters) {
+  // Use stable reference for empty filters to avoid re-creating query keys
+  const stableFilters = filters ?? EMPTY_FILTERS
   const { user } = useAuthStore()
   const qc = useQueryClient()
 
   const query = useQuery({
-    queryKey:  taskKeys.list(filters),
-    queryFn:   () => fetchTasks(filters),
+    queryKey:  taskKeys.list(stableFilters),
+    queryFn:   () => fetchTasks(stableFilters),
     enabled:   !!user,
     staleTime: 30_000,
+    // Keep showing previous data while refetching — prevents loading flash
+    placeholderData: keepPreviousData,
   })
 
   // ── Create task ─────────────────────────────────────────────────────────
@@ -73,24 +102,11 @@ export function useTasks(filters = {}) {
       if (error) throw error
       return task
     },
-    onMutate: async (data) => {
-      await qc.cancelQueries({ queryKey: taskKeys.all })
-      const prev = qc.getQueryData(taskKeys.list(filters))
-      // Optimistic insert
-      qc.setQueryData(taskKeys.list(filters), (old = []) => [
-        { id: `temp-${Date.now()}`, ...data, status: 'todo', created_at: new Date().toISOString() },
-        ...old,
-      ])
-      return { prev }
-    },
-    onError: (err, _, ctx) => {
-      qc.setQueryData(taskKeys.list(filters), ctx?.prev)
-      toast.error(`Failed to create task: ${err.message}`)
-    },
-    onSuccess: (task) => {
+    onSuccess: () => {
       qc.invalidateQueries({ queryKey: taskKeys.all })
       toast.success(`Task created`)
     },
+    onError: (err) => toast.error(`Failed to create task: ${err.message}`),
   })
 
   // ── Update task ─────────────────────────────────────────────────────────
@@ -106,15 +122,13 @@ export function useTasks(filters = {}) {
       return data
     },
     onMutate: async ({ id, ...updates }) => {
-      await qc.cancelQueries({ queryKey: taskKeys.list(filters) })
-      const prev = qc.getQueryData(taskKeys.list(filters))
-      qc.setQueryData(taskKeys.list(filters), (old = []) =>
-        old.map((t) => (t.id === id ? { ...t, ...updates } : t))
-      )
+      await qc.cancelQueries({ queryKey: taskKeys.all })
+      const prev = snapshotAllLists(qc)
+      updateTaskInAllLists(qc, id, (t) => ({ ...t, ...updates }))
       return { prev }
     },
     onError: (err, _, ctx) => {
-      qc.setQueryData(taskKeys.list(filters), ctx?.prev)
+      if (ctx?.prev) rollbackAll(qc, ctx.prev)
       toast.error(`Failed to update task`)
     },
     onSuccess: () => qc.invalidateQueries({ queryKey: taskKeys.all }),
@@ -137,14 +151,13 @@ export function useTasks(filters = {}) {
       return data
     },
     onMutate: async ({ id, currentStatus }) => {
-      const prev = qc.getQueryData(taskKeys.list(filters))
+      await qc.cancelQueries({ queryKey: taskKeys.all })
+      const prev = snapshotAllLists(qc)
       const newStatus = currentStatus === 'done' ? 'todo' : 'done'
-      qc.setQueryData(taskKeys.list(filters), (old = []) =>
-        old.map((t) => (t.id === id ? { ...t, status: newStatus } : t))
-      )
+      updateTaskInAllLists(qc, id, (t) => ({ ...t, status: newStatus }))
       return { prev }
     },
-    onError: (_, __, ctx) => qc.setQueryData(taskKeys.list(filters), ctx?.prev),
+    onError: (_, __, ctx) => { if (ctx?.prev) rollbackAll(qc, ctx.prev) },
     onSuccess: (task) => {
       qc.invalidateQueries({ queryKey: taskKeys.all })
       if (task.status === 'done') toast.success('Task complete ✓')
@@ -158,11 +171,15 @@ export function useTasks(filters = {}) {
       if (error) throw error
     },
     onMutate: async (id) => {
-      const prev = qc.getQueryData(taskKeys.list(filters))
-      qc.setQueryData(taskKeys.list(filters), (old = []) => old.filter((t) => t.id !== id))
+      await qc.cancelQueries({ queryKey: taskKeys.all })
+      const prev = snapshotAllLists(qc)
+      qc.getQueriesData({ queryKey: ['tasks', 'list'] }).forEach(([key, data]) => {
+        if (!Array.isArray(data)) return
+        qc.setQueryData(key, data.filter((t) => t.id !== id))
+      })
       return { prev }
     },
-    onError: (_, __, ctx) => qc.setQueryData(taskKeys.list(filters), ctx?.prev),
+    onError: (_, __, ctx) => { if (ctx?.prev) rollbackAll(qc, ctx.prev) },
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: taskKeys.all })
       toast.success('Task deleted')
@@ -187,6 +204,18 @@ export function useTasks(filters = {}) {
         .eq('id', id)
       if (error) throw error
     },
+    onMutate: async ({ id, status }) => {
+      await qc.cancelQueries({ queryKey: taskKeys.all })
+      const prev = snapshotAllLists(qc)
+      updateTaskInAllLists(qc, id, (t) => ({
+        ...t,
+        status,
+        completed_at: status === 'done' ? new Date().toISOString() : null,
+        ...(status !== 'delayed' ? { delay_reason: null, delayed_at: null } : {}),
+      }))
+      return { prev }
+    },
+    onError: (_, __, ctx) => { if (ctx?.prev) rollbackAll(qc, ctx.prev) },
     onSuccess: () => qc.invalidateQueries({ queryKey: taskKeys.all }),
   })
 
@@ -204,13 +233,12 @@ export function useTasks(filters = {}) {
       if (error) throw error
     },
     onMutate: async ({ id, reason }) => {
-      const prev = qc.getQueryData(taskKeys.list(filters))
-      qc.setQueryData(taskKeys.list(filters), (old = []) =>
-        old.map((t) => (t.id === id ? { ...t, status: 'delayed', delay_reason: reason } : t))
-      )
+      await qc.cancelQueries({ queryKey: taskKeys.all })
+      const prev = snapshotAllLists(qc)
+      updateTaskInAllLists(qc, id, (t) => ({ ...t, status: 'delayed', delay_reason: reason }))
       return { prev }
     },
-    onError: (_, __, ctx) => qc.setQueryData(taskKeys.list(filters), ctx?.prev),
+    onError: (_, __, ctx) => { if (ctx?.prev) rollbackAll(qc, ctx.prev) },
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: taskKeys.all })
       toast.success('Task delayed')
@@ -278,7 +306,7 @@ export function useTasks(filters = {}) {
 
       return subtasks.map((r) => r.data).filter(Boolean)
     },
-    onSuccess: (subtasks, { taskId }) => {
+    onSuccess: (subtasks) => {
       qc.invalidateQueries({ queryKey: taskKeys.all })
       toast.wise(`Created ${subtasks.length} subtasks with WISE`)
     },
@@ -288,6 +316,7 @@ export function useTasks(filters = {}) {
   return {
     tasks:       query.data ?? [],
     isLoading:   query.isLoading,
+    isFetching:  query.isFetching,
     isError:     query.isError,
     error:       query.error,
     createTask:  createTask.mutate,

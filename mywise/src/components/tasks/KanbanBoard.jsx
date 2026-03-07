@@ -1,4 +1,4 @@
-import { useState, useCallback, useEffect, useRef } from 'react'
+import { useState, useCallback, useRef, useMemo } from 'react'
 import {
   DndContext,
   DragOverlay,
@@ -17,7 +17,6 @@ import {
   sortableKeyboardCoordinates,
   useSortable,
   verticalListSortingStrategy,
-  arrayMove,
 } from '@dnd-kit/sortable'
 import { CSS } from '@dnd-kit/utilities'
 import {
@@ -280,14 +279,19 @@ function kanbanCollision(args) {
 }
 
 export default function KanbanBoard({ initialTasks = [], onTaskMove, onAddTask }) {
-  const [tasks, setTasks] = useState(initialTasks)
+  // Use external data directly — no internal copy.
+  // Only maintain local overrides during an active drag to avoid flicker.
+  const [dragOverrides, setDragOverrides] = useState(null) // Map<taskId, status> during drag
   const [activeTask, setActiveTask] = useState(null)
   const originalStatusRef = useRef(null)
 
-  // Sync with external data changes (new tasks, deletions, etc.)
-  useEffect(() => {
-    setTasks(initialTasks)
-  }, [initialTasks])
+  // Merge: apply any drag overrides on top of the external data
+  const tasks = useMemo(() => {
+    if (!dragOverrides) return initialTasks
+    return initialTasks.map((t) =>
+      dragOverrides.has(t.id) ? { ...t, status: dragOverrides.get(t.id) } : t
+    )
+  }, [initialTasks, dragOverrides])
 
   const sensors = useSensors(
     useSensor(PointerSensor, { activationConstraint: { distance: 6 } }),
@@ -313,6 +317,8 @@ export default function KanbanBoard({ initialTasks = [], onTaskMove, onAddTask }
     const task = tasks.find((t) => t.id === active.id) ?? null
     setActiveTask(task)
     originalStatusRef.current = task?.status ?? null
+    // Start a fresh override map for this drag session
+    setDragOverrides(new Map())
   }
 
   function handleDragOver({ active, over }) {
@@ -322,11 +328,11 @@ export default function KanbanBoard({ initialTasks = [], onTaskMove, onAddTask }
 
     const currentTask = tasks.find((t) => t.id === active.id)
     if (currentTask && currentTask.status !== overColId) {
-      setTasks((prev) =>
-        prev.map((t) =>
-          t.id === active.id ? { ...t, status: overColId } : t
-        )
-      )
+      setDragOverrides((prev) => {
+        const next = new Map(prev)
+        next.set(active.id, overColId)
+        return next
+      })
     }
   }
 
@@ -334,31 +340,18 @@ export default function KanbanBoard({ initialTasks = [], onTaskMove, onAddTask }
     const draggedOriginalStatus = originalStatusRef.current
     setActiveTask(null)
     originalStatusRef.current = null
+    // Clear all drag overrides — let the external data take over
+    setDragOverrides(null)
 
     if (!over) return
 
     const overColId = findColumnId(over.id)
     if (!overColId) return
 
-    const currentTask = tasks.find((t) => t.id === active.id)
-    const overTask = tasks.find((t) => t.id === over.id)
-
-    // Reorder within same column
-    if (overTask && currentTask?.status === overTask.status) {
-      const colTasks = getColumnTasks(currentTask.status)
-      const oldIdx = colTasks.findIndex((t) => t.id === active.id)
-      const newIdx = colTasks.findIndex((t) => t.id === over.id)
-      if (oldIdx !== newIdx) {
-        const reordered = arrayMove(colTasks, oldIdx, newIdx)
-        setTasks((prev) => [
-          ...prev.filter((t) => t.status !== currentTask.status),
-          ...reordered,
-        ])
-      }
-    }
+    // Determine final status from the drag overrides
+    const finalStatus = dragOverrides?.get(active.id) ?? overColId
 
     // Persist status change if column changed
-    const finalStatus = currentTask?.status ?? overColId
     if (finalStatus !== draggedOriginalStatus) {
       onTaskMove?.(active.id, finalStatus)
     }
