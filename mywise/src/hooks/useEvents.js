@@ -230,6 +230,15 @@ export function useEvents(viewDate = new Date(), viewMode = 'month') {
     mutationFn: async (calendarId = 'primary') => {
       if (!session?.access_token) throw new Error('Not authenticated')
 
+      // Fetch the stored Google provider token from integrations table
+      const { data: integration } = await supabase
+        .from('integrations')
+        .select('credentials')
+        .eq('provider', 'google')
+        .single()
+
+      const providerToken = integration?.credentials?.access_token ?? null
+
       const res = await fetch(
         `${import.meta.env.VITE_SUPABASE_URL}/functions/v1/google-calendar-sync`,
         {
@@ -238,11 +247,18 @@ export function useEvents(viewDate = new Date(), viewMode = 'month') {
             'Content-Type': 'application/json',
             Authorization: `Bearer ${session.access_token}`,
           },
-          body: JSON.stringify({ action: 'sync', calendarId }),
+          body: JSON.stringify({
+            action: 'sync',
+            calendarId,
+            provider_token: providerToken,
+          }),
         }
       )
       const data = await res.json()
-      if (!res.ok) throw new Error(data.error ?? 'Sync failed')
+      if (!res.ok) {
+        if (data.needsReauth) throw new Error('needsReauth')
+        throw new Error(data.error ?? 'Sync failed')
+      }
       return data
     },
     onSuccess: (data) => {
@@ -250,8 +266,8 @@ export function useEvents(viewDate = new Date(), viewMode = 'month') {
       toast.success(`Synced ${data.synced} events from Google Calendar`)
     },
     onError: (err) => {
-      if (err.message?.includes('needsReauth')) {
-        toast.error('Please reconnect Google Calendar in Settings')
+      if (err.message === 'needsReauth') {
+        toast.error('Please reconnect Google in Integrations to sync')
       } else {
         toast.error(`Sync failed: ${err.message}`)
       }

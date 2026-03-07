@@ -24,21 +24,32 @@ Deno.serve(async (req) => {
     const { data: { user } } = await supabase.auth.getUser()
     if (!user) return new Response('Unauthorized', { status: 401 })
 
-    // Get the user's Google OAuth token from Supabase session
-    const { data: session } = await supabase.auth.getSession()
-    const providerToken = session?.session?.provider_token
+    const body = await req.json()
+    const { action, calendarId = 'primary', daysBack = 30, daysForward = 90 } = body
+
+    // Get Google OAuth token: prefer body (fresh from client), fall back to integrations table
+    let providerToken = body.provider_token ?? null
+
+    if (!providerToken) {
+      const { data: integration } = await supabase
+        .from('integrations')
+        .select('credentials')
+        .eq('user_id', user.id)
+        .eq('provider', 'google')
+        .single()
+
+      providerToken = integration?.credentials?.access_token ?? null
+    }
 
     if (!providerToken) {
       return new Response(JSON.stringify({
-        error: 'No Google token. User must sign in with Google OAuth.',
+        error: 'No Google token. Please reconnect Google in Integrations.',
         needsReauth: true,
       }), {
         status: 400,
         headers: { ...corsHeaders, 'Content-Type': 'application/json' },
       })
     }
-
-    const { action, calendarId = 'primary', daysBack = 30, daysForward = 90 } = await req.json()
 
     if (action === 'list_calendars') {
       // Fetch user's calendar list

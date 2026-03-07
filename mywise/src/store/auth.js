@@ -1,5 +1,5 @@
 import { create } from 'zustand'
-import { auth, db } from '@/lib/supabase'
+import { auth, db, supabase } from '@/lib/supabase'
 
 export const useAuthStore = create((set, get) => ({
   user: null,
@@ -13,6 +13,29 @@ export const useAuthStore = create((set, get) => ({
       session,
       user: session?.user ?? null,
     })
+  },
+
+  // Persist Google OAuth tokens to the integrations table so edge functions
+  // can use them for calendar sync, Gmail, etc.
+  persistProviderTokens: async (session) => {
+    if (!session?.provider_token || !session?.user) return
+    try {
+      const { error } = await supabase.from('integrations').upsert({
+        user_id:     session.user.id,
+        provider:    'google',
+        credentials: {
+          access_token:  session.provider_token,
+          refresh_token: session.provider_refresh_token ?? null,
+          expires_at:    Date.now() + 3600 * 1000,
+        },
+        status:      'connected',
+        last_sync_at: new Date().toISOString(),
+      }, { onConflict: 'user_id,provider' })
+      if (error) console.error('[auth] Failed to persist provider tokens:', error)
+      else console.log('[auth] Google provider tokens persisted')
+    } catch (err) {
+      console.error('[auth] persistProviderTokens error:', err)
+    }
   },
 
   loadProfile: async (userId) => {

@@ -241,13 +241,26 @@ export default function IntegrationsPage() {
   const getConnected = (key) => integrations.find((i) => i.provider === key)
 
   const handleConnect = async (catalog) => {
-    if (catalog.key === 'google') {
-      await auth.signInWithGoogle()
-    } else if (catalog.key === 'slack') {
-      const slackUrl = `https://slack.com/oauth/v2/authorize?client_id=${import.meta.env.VITE_SLACK_CLIENT_ID}&scope=incoming-webhook,chat:write&redirect_uri=${window.location.origin}/auth/slack`
-      window.location.href = slackUrl
-    } else {
-      toast.info(`${catalog.name} integration coming soon`)
+    try {
+      if (catalog.key === 'google') {
+        const { error } = await auth.signInWithGoogle()
+        if (error) {
+          console.error('[integrations] Google connect error:', error)
+          toast.error(`Google connect failed: ${error.message}`)
+        }
+      } else if (catalog.key === 'slack') {
+        if (!import.meta.env.VITE_SLACK_CLIENT_ID) {
+          toast.error('Slack integration not configured. Set VITE_SLACK_CLIENT_ID.')
+          return
+        }
+        const slackUrl = `https://slack.com/oauth/v2/authorize?client_id=${import.meta.env.VITE_SLACK_CLIENT_ID}&scope=incoming-webhook,chat:write&redirect_uri=${window.location.origin}/auth/slack`
+        window.location.href = slackUrl
+      } else {
+        toast.info(`${catalog.name} integration coming soon`)
+      }
+    } catch (err) {
+      console.error('[integrations] connect error:', err)
+      toast.error(`Failed to connect ${catalog.name}: ${err.message}`)
     }
   }
 
