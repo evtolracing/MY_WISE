@@ -14,6 +14,16 @@ import {
 import { format, isPast, isToday } from 'date-fns'
 import { motion } from 'framer-motion'
 import { tokens } from '@/theme'
+
+// Parse date-only string as local midnight (not UTC)
+function parseDateLocal(dateStr) {
+  if (!dateStr) return new Date(NaN)
+  if (dateStr.length === 10 && dateStr[4] === '-') {
+    const [y, m, d] = dateStr.split('-').map(Number)
+    return new Date(y, m - 1, d)
+  }
+  return new Date(dateStr)
+}
 import {
   taskViewModeAtom, taskFiltersAtom, activeFilterCountAtom,
   selectedTaskAtom, taskDrawerOpenAtom,
@@ -92,8 +102,9 @@ function DelayPopover({ anchorEl, onClose, onConfirm }) {
 // ─── Single task row ──────────────────────────────────────────────────────────
 function TaskRow({ task, onSelect, onToggle, onDelay, onMoveToProgress }) {
   const [delayAnchor, setDelayAnchor] = useState(null)
-  const isOverdue  = task.due_date && isPast(new Date(task.due_date)) && task.status !== 'done'
-  const isDueToday = task.due_date && isToday(new Date(task.due_date))
+  const dueDateLocal = task.due_date ? parseDateLocal(task.due_date) : null
+  const isOverdue  = dueDateLocal && isPast(dueDateLocal) && !isToday(dueDateLocal) && task.status !== 'done'
+  const isDueToday = dueDateLocal && isToday(dueDateLocal)
   const dotColor   = PRIORITY_COLORS[task.priority] ?? tokens.text.muted
   const subtaskCount = task.subtasks?.length ?? 0
   const doneSubtasks = task.subtasks?.filter((s) => s.status === 'done').length ?? 0
@@ -175,7 +186,7 @@ function TaskRow({ task, onSelect, onToggle, onDelay, onMoveToProgress }) {
             fontSize: '0.72rem', fontWeight: isOverdue || isDueToday ? 600 : 400,
             color: isOverdue ? tokens.status.error : isDueToday ? tokens.status.warning : tokens.text.muted,
           }}>
-            {isDueToday ? 'Today' : format(new Date(task.due_date), 'MMM d')}
+            {isDueToday ? 'Today' : format(dueDateLocal, 'MMM d')}
           </Typography>
         </Box>
       )}

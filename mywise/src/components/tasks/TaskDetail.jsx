@@ -14,6 +14,16 @@ import {
 import { motion, AnimatePresence } from 'framer-motion'
 import { format, isPast, isToday } from 'date-fns'
 import { tokens } from '@/theme'
+
+// Parse date-only string as local midnight (not UTC)
+function parseDateLocal(dateStr) {
+  if (!dateStr) return new Date(NaN)
+  if (dateStr.length === 10 && dateStr[4] === '-') {
+    const [y, m, d] = dateStr.split('-').map(Number)
+    return new Date(y, m - 1, d)
+  }
+  return new Date(dateStr)
+}
 import { useTasks, useTask } from '@/hooks/useTasks'
 import { WiseTooltip } from '@/components/common/WiseTooltip'
 import AnimatedList from '@/components/common/AnimatedList'
@@ -45,8 +55,9 @@ export default function TaskDetail({ taskId, onEdit, onDelete, onClose }) {
   const subtasks    = task.subtasks ?? []
   const doneCount   = subtasks.filter((s) => s.status === 'done').length
   const subtaskPct  = subtasks.length > 0 ? Math.round((doneCount / subtasks.length) * 100) : 0
-  const isOverdue   = task.due_date && isPast(new Date(task.due_date)) && task.status !== 'done'
-  const isDueToday  = task.due_date && isToday(new Date(task.due_date))
+  const dueDateLocal = task.due_date ? parseDateLocal(task.due_date) : null
+  const isOverdue   = dueDateLocal && isPast(dueDateLocal) && !isToday(dueDateLocal) && task.status !== 'done'
+  const isDueToday  = dueDateLocal && isToday(dueDateLocal)
   const pc          = PRIORITY_COLORS[task.priority] ?? tokens.text.muted
 
   const handleAddSubtask = () => {
@@ -99,7 +110,7 @@ export default function TaskDetail({ taskId, onEdit, onDelete, onClose }) {
         <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, mb: 2 }}>
           <CalendarTodayRounded sx={{ fontSize: 14, color: isOverdue ? tokens.status.error : isDueToday ? tokens.status.warning : tokens.text.muted }} />
           <Typography sx={{ fontSize: '0.83rem', color: isOverdue ? tokens.status.error : isDueToday ? tokens.status.warning : tokens.text.secondary, fontWeight: isOverdue || isDueToday ? 600 : 400 }}>
-            {isToday(new Date(task.due_date)) ? 'Due today' : isOverdue ? `Overdue — ${format(new Date(task.due_date), 'MMM d')}` : `Due ${format(new Date(task.due_date), 'EEEE, MMM d')}`}
+            {isDueToday ? 'Due today' : isOverdue ? `Overdue — ${format(dueDateLocal, 'MMM d')}` : `Due ${format(dueDateLocal, 'EEEE, MMM d')}`}
           </Typography>
         </Box>
       )}

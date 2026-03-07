@@ -16,6 +16,25 @@ import {
   ResponsiveContainer, Tooltip as RechartsTooltip,
 } from 'recharts'
 import { format, isToday, isTomorrow, isPast, startOfWeek, endOfWeek, differenceInMinutes, subDays, isSameDay } from 'date-fns'
+
+// Parse a date-only string ('2026-03-07') as local midnight, not UTC
+function isDateToday(dateStr) {
+  if (!dateStr) return false
+  if (dateStr.length === 10 && dateStr[4] === '-') {
+    const [y, m, d] = dateStr.split('-').map(Number)
+    return isToday(new Date(y, m - 1, d))
+  }
+  return isToday(new Date(dateStr))
+}
+
+function parseDateLocal(dateStr) {
+  if (!dateStr) return new Date(NaN)
+  if (dateStr.length === 10 && dateStr[4] === '-') {
+    const [y, m, d] = dateStr.split('-').map(Number)
+    return new Date(y, m - 1, d)
+  }
+  return new Date(dateStr)
+}
 import { tokens } from '@/theme'
 import { useAuthStore } from '@/store/auth'
 import { useStaggerAnimation, useCountAnimation, gsap } from '@/lib/gsap'
@@ -157,11 +176,18 @@ export default function Dashboard() {
   const todayTasks = useMemo(() =>
     (tasks ?? []).filter((t) => {
       if (t.status === 'cancelled') return false
-      if (t.due_date && isToday(new Date(t.due_date))) return true
+      // Tasks due today (fixes timezone: due_date is DATE not TIMESTAMP)
+      if (t.due_date && isDateToday(t.due_date)) return true
+      // Tasks scheduled for today
       if (t.scheduled_at && isToday(new Date(t.scheduled_at))) return true
+      // Tasks currently in progress (you're working on them today)
+      if (t.status === 'in_progress') return true
+      // Tasks created today that aren't done
       if (isToday(new Date(t.created_at)) && t.status !== 'done') return true
+      // Overdue tasks (past due and not done — still need attention today)
+      if (t.due_date && isPast(new Date(t.due_date + 'T23:59:59')) && t.status !== 'done') return true
       return false
-    }).slice(0, 8),
+    }).slice(0, 12),
   [tasks])
 
   const completedToday = todayTasks.filter((t) => t.status === 'done').length
@@ -231,9 +257,11 @@ export default function Dashboard() {
     return entries.length > 0 ? entries : [{ area: 'No goals yet', value: 0 }]
   }, [activeGoals])
 
-  const overdueTasks = (tasks ?? []).filter((t) =>
-    t.due_date && isPast(new Date(t.due_date)) && !isToday(new Date(t.due_date)) && t.status !== 'done' && t.status !== 'cancelled'
-  ).length
+  const overdueTasks = (tasks ?? []).filter((t) => {
+    if (!t.due_date || t.status === 'done' || t.status === 'cancelled') return false
+    const d = isDateToday(t.due_date) ? false : isPast(parseDateLocal(t.due_date))
+    return d
+  }).length
 
   useEffect(() => {
     if (!greetingRef.current) return
