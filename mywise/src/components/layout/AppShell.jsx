@@ -6,6 +6,7 @@ import Sidebar from './Sidebar'
 import Header from './Header'
 import ToastContainer from '../common/ToastContainer'
 import CommandPalette from '../common/CommandPalette'
+import FloatingAgentTracker from '../common/FloatingAgentTracker'
 import { useUIStore } from '@/store/ui'
 
 const PAGE_TITLES = {
@@ -82,6 +83,7 @@ export default function AppShell() {
       {/* Global overlays */}
       <ToastContainer />
       <CommandPalette />
+      <FloatingAgentTracker />
     </Box>
   )
 }
