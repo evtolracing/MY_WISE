@@ -267,7 +267,11 @@ export function useEvents(viewDate = new Date(), viewMode = 'month') {
     },
     onSuccess: (data) => {
       qc.invalidateQueries({ queryKey: eventKeys.all })
-      toast.success(`Synced ${data.synced} events from Google Calendar`)
+      const parts = []
+      if (data.pulled) parts.push(`${data.pulled} pulled from Google`)
+      if (data.pushed) parts.push(`${data.pushed} pushed to Google`)
+      if (!parts.length) parts.push('Everything is up to date')
+      toast.success(`Sync complete: ${parts.join(', ')}`)
     },
     onError: (err) => {
       if (err.message === 'needsReauth') {
