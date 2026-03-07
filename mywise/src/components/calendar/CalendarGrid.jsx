@@ -1,11 +1,12 @@
 import { useMemo, useState } from 'react'
-import { Box, Typography, alpha, Chip } from '@mui/material'
+import { Box, Typography, alpha, Chip, Button } from '@mui/material'
 import {
   startOfMonth, endOfMonth, startOfWeek, endOfWeek,
   eachDayOfInterval, isSameMonth, isSameDay, isToday,
   format, parseISO, getHours, getMinutes, differenceInMinutes,
   startOfDay, addMinutes,
 } from 'date-fns'
+import { OpenInNewRounded } from '@mui/icons-material'
 import { motion } from 'framer-motion'
 import { tokens } from '@/theme'
 
@@ -393,30 +394,45 @@ export function EventDetail({ event, onEdit, onDelete, onOpenItem }) {
           <Box onClick={() => onDelete?.(event.id)} sx={{ fontSize: '0.78rem', color: tokens.status.error, cursor: 'pointer', '&:hover': { textDecoration: 'underline' } }}>
             Delete
           </Box>
-          <Box sx={{ color: tokens.border.default }}>·</Box>
-          <Box onClick={() => onOpenItem?.(event)} sx={{ fontSize: '0.78rem', color: tokens.ice[400], cursor: 'pointer', fontWeight: 600, '&:hover': { textDecoration: 'underline' } }}>
-            Open Tasks →
-          </Box>
         </Box>
       )}
 
-      {/* Hint for tasks/goals — click to open */}
+      {/* Navigate to Tasks page — always visible for all events */}
+      {isEvent && (
+        <Button
+          size="small"
+          variant="outlined"
+          onClick={() => onOpenItem?.(event)}
+          endIcon={<OpenInNewRounded sx={{ fontSize: 13 }} />}
+          sx={{
+            mt: 2, fontSize: '0.76rem', fontWeight: 600,
+            color: tokens.gold[400],
+            borderColor: alpha(tokens.gold[400], 0.3),
+            '&:hover': { borderColor: tokens.gold[400], bgcolor: alpha(tokens.gold[400], 0.06) },
+            textTransform: 'none',
+          }}
+        >
+          Open Tasks
+        </Button>
+      )}
+
+      {/* Navigate to task/goal page */}
       {(isTask || isGoal) && (
-        <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, mt: 1.5 }}>
-          <Box
-            onClick={() => onOpenItem?.(event)}
-            sx={{
-              fontSize: '0.78rem', color: tokens.gold[400], cursor: 'pointer', fontWeight: 600,
-              '&:hover': { textDecoration: 'underline' },
-              display: 'flex', alignItems: 'center', gap: 0.5,
-            }}
-          >
-            Open {isTask ? 'Task' : 'Goal'} →
-          </Box>
-          <Typography sx={{ fontSize: '0.68rem', color: tokens.text.muted, fontStyle: 'italic' }}>
-            or click again on calendar
-          </Typography>
-        </Box>
+        <Button
+          size="small"
+          variant="outlined"
+          onClick={() => onOpenItem?.(event)}
+          endIcon={<OpenInNewRounded sx={{ fontSize: 13 }} />}
+          sx={{
+            mt: 2, fontSize: '0.76rem', fontWeight: 600,
+            color: tokens.gold[400],
+            borderColor: alpha(tokens.gold[400], 0.3),
+            '&:hover': { borderColor: tokens.gold[400], bgcolor: alpha(tokens.gold[400], 0.06) },
+            textTransform: 'none',
+          }}
+        >
+          Open {isTask ? 'Task' : 'Goal'}
+        </Button>
       )}
     </Box>
   )
