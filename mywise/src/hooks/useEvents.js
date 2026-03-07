@@ -228,14 +228,17 @@ export function useEvents(viewDate = new Date(), viewMode = 'month') {
   // ── Google Calendar sync ────────────────────────────────────────────────
   const syncGoogle = useMutation({
     mutationFn: async (calendarId = 'primary') => {
-      if (!session?.access_token) throw new Error('Not authenticated')
+      // Always get a fresh session token to avoid 401 from stale JWT
+      const { data: { session: freshSession } } = await supabase.auth.getSession()
+      if (!freshSession?.access_token) throw new Error('Not authenticated')
 
       // Fetch the stored Google provider token from integrations table
+      // Use maybeSingle() so we get null (not 406) when no row exists yet
       const { data: integration } = await supabase
         .from('integrations')
         .select('credentials')
         .eq('provider', 'google')
-        .single()
+        .maybeSingle()
 
       const providerToken = integration?.credentials?.access_token ?? null
 
@@ -245,7 +248,7 @@ export function useEvents(viewDate = new Date(), viewMode = 'month') {
           method: 'POST',
           headers: {
             'Content-Type': 'application/json',
-            Authorization: `Bearer ${session.access_token}`,
+            Authorization: `Bearer ${freshSession.access_token}`,
           },
           body: JSON.stringify({
             action: 'sync',
