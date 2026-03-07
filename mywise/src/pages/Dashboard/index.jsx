@@ -449,6 +449,11 @@ export default function Dashboard() {
                     {task.title}
                   </Typography>
                   <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, flexShrink: 0 }}>
+                    {task.scheduled_at && (
+                      <Typography sx={{ fontSize: '0.7rem', color: tokens.gold[400], fontWeight: 600 }}>
+                        {new Date(task.scheduled_at).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit', hour12: true })}
+                      </Typography>
+                    )}
                     {task.life_areas?.name && (
                       <Chip label={task.life_areas.name} size="small" sx={{ height: 18, fontSize: '0.65rem', opacity: 0.7 }} />
                     )}

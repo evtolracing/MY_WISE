@@ -110,12 +110,20 @@ function TaskCardVisual({ task, overlay = false, style, nodeRef, handleProps }) 
             </Box>
           )}
 
-          {(task.due_date || task.priority) && (
+          {(task.due_date || task.priority || task.scheduled_at) && (
             <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, mt: 0.75 }}>
               {task.priority && (
                 <FiberManualRecordRounded
                   sx={{ fontSize: 7, color: PRIORITY_DOT[task.priority] }}
                 />
+              )}
+              {task.scheduled_at && (
+                <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.3 }}>
+                  <ScheduleRounded sx={{ fontSize: 10, color: tokens.gold[400] }} />
+                  <Typography variant="caption" sx={{ color: tokens.gold[400], fontWeight: 600 }}>
+                    {new Date(task.scheduled_at).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit', hour12: true })}
+                  </Typography>
+                </Box>
               )}
               {task.due_date && (
                 <Typography variant="caption">

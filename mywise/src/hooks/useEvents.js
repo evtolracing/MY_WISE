@@ -301,14 +301,46 @@ export function useUpcomingEvents(limit = 10) {
   return useQuery({
     queryKey: ['events', 'upcoming', limit],
     queryFn: async () => {
-      const { data, error } = await supabase
-        .from('events')
-        .select('*')
-        .gte('start_at', new Date().toISOString())
-        .order('start_at')
-        .limit(limit)
-      if (error) throw error
-      return data ?? []
+      // Fetch both events and scheduled tasks
+      const now = new Date().toISOString()
+      const [eventsRes, tasksRes] = await Promise.all([
+        supabase
+          .from('events')
+          .select('*')
+          .gte('start_at', now)
+          .order('start_at')
+          .limit(limit),
+        supabase
+          .from('tasks')
+          .select('id, title, status, priority, scheduled_at, due_date, life_areas(id, name, color, icon)')
+          .neq('status', 'cancelled')
+          .neq('status', 'done')
+          .not('scheduled_at', 'is', null)
+          .gte('scheduled_at', now)
+          .order('scheduled_at')
+          .limit(limit),
+      ])
+      if (eventsRes.error) throw eventsRes.error
+
+      const events = eventsRes.data ?? []
+      // Convert scheduled tasks to event-like shape
+      const taskEvents = (tasksRes.data ?? []).map(t => ({
+        id:        `task-${t.id}`,
+        _sourceId: t.id,
+        _calType:  'task',
+        title:     `☑️ ${t.title}`,
+        start_at:  t.scheduled_at,
+        end_at:    new Date(new Date(t.scheduled_at).getTime() + 30 * 60_000).toISOString(),
+        all_day:   false,
+        color:     t.life_areas?.color ?? '#5EB8E8',
+        status:    t.status,
+        priority:  t.priority,
+        source:    'wise-task',
+      }))
+
+      return [...events, ...taskEvents]
+        .sort((a, b) => new Date(a.start_at) - new Date(b.start_at))
+        .slice(0, limit)
     },
     enabled: !!user,
     staleTime: 60_000,
