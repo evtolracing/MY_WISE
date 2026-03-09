@@ -17,7 +17,7 @@ async function buildContext(userId) {
   try {
     const [profileRes, tasksRes, eventsRes, goalsRes] = await Promise.allSettled([
       db.profile.get(userId),
-      supabase.from('tasks').select('id,title,status,priority,due_date,scheduled_at').neq('status','done').order('priority').limit(15),
+      supabase.from('tasks').select('id,title,status,priority,due_date,scheduled_at').neq('status','done').neq('status','cancelled').order('priority').limit(30),
       supabase.from('events').select('title,start_at,end_at').gte('start_at', new Date().toISOString()).order('start_at').limit(8),
       supabase.from('goals').select('title,progress,status').eq('status','active').limit(6),
     ])
@@ -212,7 +212,7 @@ export function useChat(conversationId = null) {
               setActiveTools((prev) =>
                 prev.map((t) => t.name === event.name ? { ...t, status: 'done', result: event.result } : t)
               )
-              if (event.name === 'create_task' || event.name === 'get_tasks' || event.name === 'update_task' || event.name === 'delete_task' || event.name === 'bulk_reschedule_tasks')
+              if (event.name === 'create_task' || event.name === 'get_tasks' || event.name === 'update_task' || event.name === 'delete_task' || event.name === 'bulk_reschedule_tasks' || event.name === 'reschedule_all_tasks')
                 queryClient.invalidateQueries({ queryKey: ['tasks'] })
               if (event.name === 'create_event' || event.name === 'get_events' || event.name === 'update_event' || event.name === 'delete_event')
                 queryClient.invalidateQueries({ queryKey: ['events'] })

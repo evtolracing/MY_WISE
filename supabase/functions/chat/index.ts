@@ -215,7 +215,7 @@ const WISE_TOOLS = [
   },
   {
     name: 'bulk_reschedule_tasks',
-    description: 'Reschedule multiple tasks at once. Use when user says "reschedule all my tasks", "move everything to tomorrow", or wants to set times for multiple tasks in one go. Call get_tasks first to get the task IDs, then pass them here.',
+    description: 'Reschedule multiple tasks at once by task ID. Call get_tasks first to get the task IDs, then pass them here. For rescheduling ALL tasks to a new date without needing IDs, use reschedule_all_tasks instead.',
     input_schema: {
       type: 'object',
       properties: {
@@ -234,6 +234,20 @@ const WISE_TOOLS = [
         },
       },
       required: ['updates'],
+    },
+  },
+  {
+    name: 'reschedule_all_tasks',
+    description: 'Reschedule ALL active tasks (or filtered by status) to a new target date. This is the PREFERRED tool when user says "move all my tasks to Thursday", "reschedule everything to next week", "push all tasks to tomorrow", etc. No task IDs needed — it finds and updates them automatically. ALWAYS use this instead of calling create_task multiple times.',
+    input_schema: {
+      type: 'object',
+      properties: {
+        target_date:    { type: 'string', description: 'New due date in YYYY-MM-DD format (e.g. 2026-03-12 for Thursday March 12)' },
+        target_time:    { type: 'string', description: 'Optional: new scheduled time in HH:MM format (24h). If omitted, tasks keep their original time-of-day or get no scheduled time.' },
+        status_filter:  { type: 'array', items: { type: 'string', enum: ['todo','in_progress','delayed'] }, description: 'Only reschedule tasks with these statuses. Default: ["todo","in_progress","delayed"] (all active tasks)' },
+        preserve_times: { type: 'boolean', description: 'If true, tasks that had a scheduled_at keep their time-of-day but move to target_date. Default true.' },
+      },
+      required: ['target_date'],
     },
   },
 ]
@@ -258,7 +272,7 @@ Current time: ${now}
 User: ${profile?.name || 'User'} (${profile?.timezone || 'UTC'})
 
 ## Active Tasks (${tasks?.length || 0} total)
-${tasks?.slice(0, 15).map(t => `- [id:${t.id}] [${t.status}] ${t.title} (${t.priority}) ${t.due_date ? `due ${t.due_date}` : ''} ${t.scheduled_at ? `scheduled ${t.scheduled_at}` : 'no time set'}`).join('\n') || 'No tasks loaded'}
+${tasks?.slice(0, 30).map(t => `- [id:${t.id}] [${t.status}] ${t.title} (${t.priority}) ${t.due_date ? `due ${t.due_date}` : ''} ${t.scheduled_at ? `scheduled ${t.scheduled_at}` : 'no time set'}`).join('\n') || 'No tasks loaded'}
 
 ## Upcoming Events (next 7 days)
 ${events?.slice(0, 5).map(e => `- ${e.title}: ${e.start_at}`).join('\n') || 'No events loaded'}
@@ -277,12 +291,15 @@ You have tools to take real actions:
 
 When a user says something that implies an action ("remind me to...", "add that to my tasks", "reschedule my 3pm to 5pm", "move all my tasks to tomorrow"), USE THE APPROPRIATE TOOL — don't just acknowledge it. Take the action, then confirm what you did.
 
-## CRITICAL: Rescheduling vs Creating
-- NEVER use create_task to reschedule existing tasks. That creates duplicates.
-- To reschedule ONE task: use update_task with task_id (from the [id:xxx] in the task list above) and scheduled_at set to the new ISO 8601 datetime.
-- To reschedule MULTIPLE tasks: use bulk_reschedule_tasks with an array of {task_id, scheduled_at} pairs. The task IDs are shown as [id:xxx] in the task list above.
-- When the user says "move", "reschedule", "change time", "set to 3pm", etc. — that means UPDATE, not CREATE.
-- ALWAYS use the task IDs from the Active Tasks list above. Never guess IDs.
+## CRITICAL: Rescheduling vs Creating — READ THIS CAREFULLY
+- NEVER use create_task to reschedule, move, or modify existing tasks. That creates DUPLICATES which is a critical bug.
+- When the user says "reschedule", "move", "push", "change time", "set to Thursday", "start again Thursday", etc. — that means UPDATE existing tasks, NEVER CREATE new ones.
+- To reschedule ALL or MOST tasks at once: use **reschedule_all_tasks** with just a target_date. This is by far the simplest option. No task IDs needed.
+- To reschedule ONE specific task: use **update_task** with task_id (from the [id:xxx] in the task list above) and new due_date/scheduled_at.
+- To reschedule a specific subset by ID: use **bulk_reschedule_tasks** with an array of {task_id, scheduled_at} pairs.
+- ALWAYS prefer reschedule_all_tasks over calling update_task or create_task in a loop.
+- The task IDs are shown as [id:xxx] in the Active Tasks list above. Never guess IDs.
+- If a task already exists with a similar title, DO NOT create a new one. Update the existing one.
 
 ## Rules
 1. Never say "I'm an AI" or "As an AI" — you're WISE, their personal assistant.
@@ -309,16 +326,22 @@ async function executeTool(toolName, toolInput, supabaseClient, userId) {
         if (areas?.length) taskLifeAreaId = areas[0].id
       }
 
-      // ── DUPLICATE GUARD: if a task with this exact title already exists, UPDATE it instead ──
+      // ── DUPLICATE GUARD: fuzzy check — if a task with a similar title already exists, UPDATE it instead ──
+      const normalizedTitle = toolInput.title.trim().toLowerCase().replace(/[^a-z0-9\s]/g, '')
       const { data: existing } = await supabaseClient
         .from('tasks')
         .select('id, title')
         .eq('user_id', userId)
-        .ilike('title', toolInput.title.trim())
         .neq('status', 'cancelled')
-        .limit(1)
+        .limit(50)
 
-      if (existing?.length) {
+      // Find tasks whose normalized title matches (exact or contains)
+      const match = existing?.find(t => {
+        const norm = t.title.toLowerCase().replace(/[^a-z0-9\s]/g, '')
+        return norm === normalizedTitle || norm.includes(normalizedTitle) || normalizedTitle.includes(norm)
+      })
+
+      if (match) {
         // Update the existing task instead of creating a duplicate
         const updateFields: Record<string, any> = { updated_at: new Date().toISOString() }
         if (toolInput.priority)     updateFields.priority = toolInput.priority
@@ -331,12 +354,12 @@ async function executeTool(toolName, toolInput, supabaseClient, userId) {
         const { data, error } = await supabaseClient
           .from('tasks')
           .update(updateFields)
-          .eq('id', existing[0].id)
+          .eq('id', match.id)
           .select()
           .single()
 
         if (error) return { success: false, error: error.message }
-        return { success: true, task: data, message: `Updated existing task: "${existing[0].title}" (duplicate prevented)` }
+        return { success: true, task: data, message: `Updated existing task: "${match.title}" (duplicate prevented)` }
       }
 
       const { data, error } = await supabaseClient
@@ -723,6 +746,69 @@ async function executeTool(toolName, toolInput, supabaseClient, userId) {
         total:         toolInput.updates.length,
         tasks:         results,
         message:       `Rescheduled ${successCount} of ${toolInput.updates.length} tasks`,
+      }
+    }
+
+    case 'reschedule_all_tasks': {
+      const targetDate = toolInput.target_date // YYYY-MM-DD
+      if (!targetDate) return { success: false, error: 'target_date is required (YYYY-MM-DD)' }
+
+      const statuses = toolInput.status_filter ?? ['todo', 'in_progress', 'delayed']
+      const preserveTimes = toolInput.preserve_times !== false // default true
+
+      // Fetch all matching tasks
+      const { data: tasksToUpdate, error: fetchErr } = await supabaseClient
+        .from('tasks')
+        .select('id, title, due_date, scheduled_at, status')
+        .eq('user_id', userId)
+        .in('status', statuses)
+        .order('created_at', { ascending: false })
+
+      if (fetchErr) return { success: false, error: fetchErr.message }
+      if (!tasksToUpdate?.length) return { success: true, updated_count: 0, message: 'No active tasks found to reschedule' }
+
+      const results = []
+      for (const task of tasksToUpdate) {
+        const updateFields: Record<string, any> = {
+          due_date:   targetDate,
+          updated_at: new Date().toISOString(),
+        }
+
+        // Handle scheduled_at
+        if (task.scheduled_at && preserveTimes) {
+          // Keep the same time-of-day, move to target_date
+          const oldDate = new Date(task.scheduled_at)
+          const timePart = oldDate.toISOString().split('T')[1] // HH:mm:ss.sssZ
+          updateFields.scheduled_at = `${targetDate}T${timePart}`
+        } else if (toolInput.target_time) {
+          // Set a specific time if provided
+          updateFields.scheduled_at = `${targetDate}T${toolInput.target_time}:00Z`
+        } else if (task.scheduled_at) {
+          // Clear scheduled_at if not preserving times and no target_time
+          updateFields.scheduled_at = `${targetDate}T${task.scheduled_at.split('T')[1]}`
+        }
+
+        const { data, error } = await supabaseClient
+          .from('tasks')
+          .update(updateFields)
+          .eq('id', task.id)
+          .select('id, title, due_date, scheduled_at')
+          .single()
+
+        if (error) {
+          results.push({ task: task.title, success: false, error: error.message })
+        } else {
+          results.push({ task: data.title, success: true, due_date: data.due_date, scheduled_at: data.scheduled_at })
+        }
+      }
+
+      const successCount = results.filter(r => r.success).length
+      return {
+        success: true,
+        updated_count: successCount,
+        total:         tasksToUpdate.length,
+        tasks:         results,
+        message:       `Rescheduled ${successCount} tasks to ${targetDate}`,
       }
     }
 
