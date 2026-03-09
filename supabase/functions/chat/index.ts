@@ -238,16 +238,25 @@ const WISE_TOOLS = [
   },
   {
     name: 'reschedule_all_tasks',
-    description: 'Reschedule ALL active tasks (or filtered by status) to a new target date. This is the PREFERRED tool when user says "move all my tasks to Thursday", "reschedule everything to next week", "push all tasks to tomorrow", etc. No task IDs needed — it finds and updates them automatically. ALWAYS use this instead of calling create_task multiple times.',
+    description: `Reschedule ALL active tasks by distributing them across a date range with time slots. This is the PREFERRED tool when user says:
+- "move all my tasks to Thursday" (single day)
+- "reschedule everything to next week" (date range)
+- "schedule my tasks Mon-Fri 9am-3pm" (date range with time window)
+- "push all tasks to tomorrow" (single day)
+No task IDs needed — it finds and updates them automatically. ALWAYS use this instead of calling create_task or update_task in a loop.`,
     input_schema: {
       type: 'object',
       properties: {
-        target_date:    { type: 'string', description: 'New due date in YYYY-MM-DD format (e.g. 2026-03-12 for Thursday March 12)' },
-        target_time:    { type: 'string', description: 'Optional: new scheduled time in HH:MM format (24h). If omitted, tasks keep their original time-of-day or get no scheduled time.' },
-        status_filter:  { type: 'array', items: { type: 'string', enum: ['todo','in_progress','delayed'] }, description: 'Only reschedule tasks with these statuses. Default: ["todo","in_progress","delayed"] (all active tasks)' },
-        preserve_times: { type: 'boolean', description: 'If true, tasks that had a scheduled_at keep their time-of-day but move to target_date. Default true.' },
+        start_date:      { type: 'string', description: 'Start date YYYY-MM-DD. For single-day, use this as the only date.' },
+        end_date:        { type: 'string', description: 'End date YYYY-MM-DD. If omitted, all tasks go on start_date.' },
+        start_time:      { type: 'string', description: 'Earliest time for scheduling tasks, HH:MM 24h format (e.g. "09:00"). Default: "09:00"' },
+        end_time:        { type: 'string', description: 'Latest time a task can START, HH:MM 24h format (e.g. "15:00" for 3pm). Default: "17:00"' },
+        slot_minutes:    { type: 'number', description: 'Minutes per task slot. Default: 30' },
+        weekdays_only:   { type: 'boolean', description: 'If true, only schedule on Mon-Fri (skip weekends). Default: true' },
+        status_filter:   { type: 'array', items: { type: 'string', enum: ['todo','in_progress','delayed'] }, description: 'Only reschedule tasks with these statuses. Default: ["todo","in_progress","delayed"]' },
+        priority_order:  { type: 'boolean', description: 'If true, schedule high-priority tasks first (earliest slots). Default: true' },
       },
-      required: ['target_date'],
+      required: ['start_date'],
     },
   },
 ]
@@ -293,10 +302,10 @@ When a user says something that implies an action ("remind me to...", "add that 
 
 ## CRITICAL: Rescheduling vs Creating — READ THIS CAREFULLY
 - NEVER use create_task to reschedule, move, or modify existing tasks. That creates DUPLICATES which is a critical bug.
-- When the user says "reschedule", "move", "push", "change time", "set to Thursday", "start again Thursday", etc. — that means UPDATE existing tasks, NEVER CREATE new ones.
-- To reschedule ALL or MOST tasks at once: use **reschedule_all_tasks** with just a target_date. This is by far the simplest option. No task IDs needed.
-- To reschedule ONE specific task: use **update_task** with task_id (from the [id:xxx] in the task list above) and new due_date/scheduled_at.
-- To reschedule a specific subset by ID: use **bulk_reschedule_tasks** with an array of {task_id, scheduled_at} pairs.
+- When the user says "reschedule", "move", "push", "change time", "set to Thursday", "start again Thursday", "schedule Mon-Fri 9-3", etc. — that means UPDATE existing tasks, NEVER CREATE new ones.
+- To reschedule tasks across a date range with time slots: use **reschedule_all_tasks** with start_date, end_date, start_time, end_time. Example for "Mon-Fri 9am-3pm": start_date=next Monday, end_date=next Friday, start_time="09:00", end_time="15:00", weekdays_only=true.
+- To reschedule ALL tasks to a single day: use **reschedule_all_tasks** with just start_date.
+- To reschedule ONE specific task: use **update_task** with task_id and new due_date/scheduled_at.
 - ALWAYS prefer reschedule_all_tasks over calling update_task or create_task in a loop.
 - The task IDs are shown as [id:xxx] in the Active Tasks list above. Never guess IDs.
 - If a task already exists with a similar title, DO NOT create a new one. Update the existing one.
@@ -310,11 +319,24 @@ When a user says something that implies an action ("remind me to...", "add that 
 }
 
 // ─── Tool executor (runs tool calls, returns results to Claude) ───────────────
+// Track create_task calls per request to prevent mass-creation loops
+let createTaskCallCount = 0
+
 async function executeTool(toolName, toolInput, supabaseClient, userId) {
   console.log(`Executing tool: ${toolName}`, toolInput)
 
   switch (toolName) {
     case 'create_task': {
+      // ── BATCH CREATION BLOCKER: prevent mass-creation loops ──
+      createTaskCallCount++
+      if (createTaskCallCount > 2) {
+        return {
+          success: false,
+          error: 'BLOCKED: You are calling create_task in a loop. This creates duplicates. STOP and use reschedule_all_tasks instead to move/reschedule existing tasks. Do NOT call create_task again.',
+          hint: 'Use reschedule_all_tasks with start_date, end_date, start_time, end_time parameters.',
+        }
+      }
+
       // Resolve life_area text to life_area_id FK
       let taskLifeAreaId = null
       if (toolInput.life_area) {
@@ -326,19 +348,30 @@ async function executeTool(toolName, toolInput, supabaseClient, userId) {
         if (areas?.length) taskLifeAreaId = areas[0].id
       }
 
-      // ── DUPLICATE GUARD: fuzzy check — if a task with a similar title already exists, UPDATE it instead ──
-      const normalizedTitle = toolInput.title.trim().toLowerCase().replace(/[^a-z0-9\s]/g, '')
-      const { data: existing } = await supabaseClient
+      // ── DUPLICATE GUARD: fetch ALL user tasks and do fuzzy matching ──
+      const { data: allTasks } = await supabaseClient
         .from('tasks')
-        .select('id, title')
+        .select('id, title, status')
         .eq('user_id', userId)
         .neq('status', 'cancelled')
-        .limit(50)
 
-      // Find tasks whose normalized title matches (exact or contains)
-      const match = existing?.find(t => {
+      const normalizedInput = toolInput.title.trim().toLowerCase().replace(/[^a-z0-9\s]/g, '')
+      const inputWords = normalizedInput.split(/\s+/).filter(w => w.length > 2)
+
+      // Find existing task by: exact match, substring match, or >60% word overlap
+      const match = allTasks?.find(t => {
         const norm = t.title.toLowerCase().replace(/[^a-z0-9\s]/g, '')
-        return norm === normalizedTitle || norm.includes(normalizedTitle) || normalizedTitle.includes(norm)
+        // Exact match
+        if (norm === normalizedInput) return true
+        // Substring match
+        if (norm.includes(normalizedInput) || normalizedInput.includes(norm)) return true
+        // Word overlap: if >60% of input words appear in existing title, it's a match
+        if (inputWords.length >= 3) {
+          const existingWords = new Set(norm.split(/\s+/))
+          const overlap = inputWords.filter(w => existingWords.has(w)).length
+          if (overlap / inputWords.length > 0.6) return true
+        }
+        return false
       })
 
       if (match) {
@@ -750,42 +783,74 @@ async function executeTool(toolName, toolInput, supabaseClient, userId) {
     }
 
     case 'reschedule_all_tasks': {
-      const targetDate = toolInput.target_date // YYYY-MM-DD
-      if (!targetDate) return { success: false, error: 'target_date is required (YYYY-MM-DD)' }
+      const startDate = toolInput.start_date
+      if (!startDate) return { success: false, error: 'start_date is required (YYYY-MM-DD)' }
 
-      const statuses = toolInput.status_filter ?? ['todo', 'in_progress', 'delayed']
-      const preserveTimes = toolInput.preserve_times !== false // default true
+      const endDate      = toolInput.end_date || startDate
+      const startTime    = toolInput.start_time || '09:00'
+      const endTime      = toolInput.end_time   || '17:00'
+      const slotMinutes  = toolInput.slot_minutes || 30
+      const weekdaysOnly = toolInput.weekdays_only !== false // default true
+      const priorityOrder = toolInput.priority_order !== false // default true
+      const statuses     = toolInput.status_filter ?? ['todo', 'in_progress', 'delayed']
+
+      // Parse start/end times to minutes-since-midnight
+      const [startH, startM] = startTime.split(':').map(Number)
+      const [endH, endM]     = endTime.split(':').map(Number)
+      const dayStartMin  = startH * 60 + startM
+      const dayEndMin    = endH * 60 + endM
+      const slotsPerDay  = Math.floor((dayEndMin - dayStartMin) / slotMinutes)
+
+      if (slotsPerDay <= 0) return { success: false, error: `Invalid time window: ${startTime}-${endTime} with ${slotMinutes}min slots gives 0 slots per day` }
+
+      // Generate all available slots across the date range
+      const slots: { date: string, time: string }[] = []
+      const current = new Date(startDate + 'T00:00:00')
+      const end     = new Date(endDate + 'T00:00:00')
+
+      while (current <= end) {
+        const dow = current.getDay() // 0=Sun, 6=Sat
+        if (!weekdaysOnly || (dow >= 1 && dow <= 5)) {
+          for (let s = 0; s < slotsPerDay; s++) {
+            const totalMin = dayStartMin + s * slotMinutes
+            const hh = String(Math.floor(totalMin / 60)).padStart(2, '0')
+            const mm = String(totalMin % 60).padStart(2, '0')
+            const dateStr = current.toISOString().split('T')[0]
+            slots.push({ date: dateStr, time: `${hh}:${mm}` })
+          }
+        }
+        current.setDate(current.getDate() + 1)
+      }
+
+      if (!slots.length) return { success: false, error: 'No valid scheduling slots in the given date range (check weekday settings)' }
 
       // Fetch all matching tasks
-      const { data: tasksToUpdate, error: fetchErr } = await supabaseClient
+      let taskQuery = supabaseClient
         .from('tasks')
-        .select('id, title, due_date, scheduled_at, status')
+        .select('id, title, due_date, scheduled_at, status, priority')
         .eq('user_id', userId)
         .in('status', statuses)
-        .order('created_at', { ascending: false })
 
+      const { data: tasksToUpdate, error: fetchErr } = await taskQuery
       if (fetchErr) return { success: false, error: fetchErr.message }
       if (!tasksToUpdate?.length) return { success: true, updated_count: 0, message: 'No active tasks found to reschedule' }
 
-      const results = []
-      for (const task of tasksToUpdate) {
-        const updateFields: Record<string, any> = {
-          due_date:   targetDate,
-          updated_at: new Date().toISOString(),
-        }
+      // Sort by priority if requested (urgent > high > medium > low)
+      if (priorityOrder) {
+        const pOrder = { urgent: 0, high: 1, medium: 2, low: 3 }
+        tasksToUpdate.sort((a, b) => (pOrder[a.priority] ?? 2) - (pOrder[b.priority] ?? 2))
+      }
 
-        // Handle scheduled_at
-        if (task.scheduled_at && preserveTimes) {
-          // Keep the same time-of-day, move to target_date
-          const oldDate = new Date(task.scheduled_at)
-          const timePart = oldDate.toISOString().split('T')[1] // HH:mm:ss.sssZ
-          updateFields.scheduled_at = `${targetDate}T${timePart}`
-        } else if (toolInput.target_time) {
-          // Set a specific time if provided
-          updateFields.scheduled_at = `${targetDate}T${toolInput.target_time}:00Z`
-        } else if (task.scheduled_at) {
-          // Clear scheduled_at if not preserving times and no target_time
-          updateFields.scheduled_at = `${targetDate}T${task.scheduled_at.split('T')[1]}`
+      // Assign each task to the next available slot
+      const results = []
+      for (let i = 0; i < tasksToUpdate.length; i++) {
+        const task = tasksToUpdate[i]
+        const slot = slots[i % slots.length] // wrap around if more tasks than slots
+
+        const updateFields: Record<string, any> = {
+          due_date:     slot.date,
+          scheduled_at: `${slot.date}T${slot.time}:00Z`,
+          updated_at:   new Date().toISOString(),
         }
 
         const { data, error } = await supabaseClient
@@ -807,8 +872,11 @@ async function executeTool(toolName, toolInput, supabaseClient, userId) {
         success: true,
         updated_count: successCount,
         total:         tasksToUpdate.length,
+        slots_available: slots.length,
+        date_range:    `${startDate} to ${endDate}`,
+        time_window:   `${startTime}-${endTime}`,
         tasks:         results,
-        message:       `Rescheduled ${successCount} tasks to ${targetDate}`,
+        message:       `Rescheduled ${successCount} tasks across ${startDate} to ${endDate}, ${startTime}-${endTime} (${slotMinutes}min slots, ${weekdaysOnly ? 'weekdays only' : 'all days'})`,
       }
     }
 
@@ -905,6 +973,9 @@ Deno.serve(async (req) => {
     const systemPrompt = buildSystemPrompt(context || {})
 
     // ── Agentic loop with tool use ───────────────────────────────────────────
+    // Reset per-request counters (module-level var survives warm starts)
+    createTaskCallCount = 0
+
     const encoder = new TextEncoder()
     const stream  = new TransformStream()
     const writer  = stream.writable.getWriter()
