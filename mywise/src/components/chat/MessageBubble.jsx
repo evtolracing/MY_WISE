@@ -1,14 +1,16 @@
 import { useRef, useEffect } from 'react'
-import { Box, Typography, alpha, Chip, CircularProgress } from '@mui/material'
+import { Box, Typography, alpha, Chip, CircularProgress, IconButton, Tooltip } from '@mui/material'
 import {
   AutoAwesomeRounded, PersonRounded, BuildRounded,
   CheckCircleRounded, ErrorRounded, TaskAltRounded,
   CalendarTodayRounded, AutoStoriesRounded, SearchRounded,
+  VolumeUpRounded, StopRounded,
 } from '@mui/icons-material'
 import { motion, AnimatePresence } from 'framer-motion'
 import { useSpring, animated } from '@react-spring/web'
 import { tokens } from '@/theme'
 import { format } from 'date-fns'
+import { useTextToSpeech } from '@/hooks/useVoice'
 
 // ─── Tool name → display config ───────────────────────────────────────────────
 const TOOL_CONFIG = {
@@ -224,6 +226,9 @@ export function MessageBubble({ message, tools = [] }) {
   const isStreaming = message.status === 'streaming'
   const isError     = message.status === 'error'
 
+  // TTS for assistant messages
+  const { speak, stop, speaking, supported: ttsSupported } = useTextToSpeech({ rate: 1.05 })
+
   // Tools relevant to this assistant message
   const myTools = tools.filter((t) => !isUser)
 
@@ -259,14 +264,34 @@ export function MessageBubble({ message, tools = [] }) {
         {/* Content */}
         <Box sx={{ flex: 1, maxWidth: isUser ? '75%' : '100%' }}>
           {/* Role label */}
-          <Typography sx={{ fontSize: '0.7rem', color: tokens.text.muted, mb: 0.5, fontWeight: 600, letterSpacing: '0.06em', textTransform: 'uppercase' }}>
-            {isUser ? 'You' : 'WISE'}
-            {message.createdAt && (
-              <Box component="span" sx={{ fontWeight: 400, letterSpacing: 0, textTransform: 'none', ml: 1 }}>
-                {format(new Date(message.createdAt), 'h:mm a')}
-              </Box>
+          <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.5, mb: 0.5 }}>
+            <Typography sx={{ fontSize: '0.7rem', color: tokens.text.muted, fontWeight: 600, letterSpacing: '0.06em', textTransform: 'uppercase' }}>
+              {isUser ? 'You' : 'WISE'}
+              {message.createdAt && (
+                <Box component="span" sx={{ fontWeight: 400, letterSpacing: 0, textTransform: 'none', ml: 1 }}>
+                  {format(new Date(message.createdAt), 'h:mm a')}
+                </Box>
+              )}
+            </Typography>
+            {!isUser && ttsSupported && message.content && !isStreaming && (
+              <Tooltip title={speaking ? 'Stop speaking' : 'Read aloud'} placement="top">
+                <IconButton
+                  size="small"
+                  onClick={() => speaking ? stop() : speak(message.content)}
+                  sx={{
+                    width: 20, height: 20,
+                    color: speaking ? tokens.gold[400] : tokens.text.muted,
+                    '&:hover': { color: tokens.gold[400] },
+                  }}
+                >
+                  {speaking
+                    ? <StopRounded sx={{ fontSize: 13 }} />
+                    : <VolumeUpRounded sx={{ fontSize: 13 }} />
+                  }
+                </IconButton>
+              </Tooltip>
             )}
-          </Typography>
+          </Box>
 
           {/* Tool indicators */}
           {!isUser && myTools.length > 0 && (

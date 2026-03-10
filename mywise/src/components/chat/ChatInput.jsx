@@ -5,10 +5,12 @@ import {
 import {
   SendRounded, StopRounded, AttachFileRounded,
   AutoAwesomeRounded, KeyboardReturnRounded,
+  MicRounded, MicOffRounded,
 } from '@mui/icons-material'
 import { motion, AnimatePresence } from 'framer-motion'
 import TextareaAutosize from 'react-textarea-autosize'
 import { tokens } from '@/theme'
+import { useVoiceInput } from '@/hooks/useVoice'
 
 const SUGGESTED_PROMPTS = [
   "What's on my plate today?",
@@ -24,6 +26,21 @@ export default function ChatInput({ onSend, onStop, streaming, disabled }) {
   const [showSuggestions, setShowSuggestions] = useState(false)
   const textareaRef               = useRef(null)
   const canSend                   = value.trim().length > 0 && !disabled
+
+  // ── Voice input ─────────────────────────────────────────────────────────
+  const { listening, transcript, startListening, stopListening, supported: micSupported } = useVoiceInput({
+    continuous: true,
+    onResult: (finalText) => {
+      // Append final speech to current value
+      setValue((prev) => {
+        const combined = prev ? `${prev} ${finalText}` : finalText
+        return combined
+      })
+    },
+  })
+
+  // Update textarea with interim transcript while listening
+  const displayValue = listening && transcript ? (value ? `${value} ${transcript}` : transcript) : value
 
   // Focus on mount
   useEffect(() => {
@@ -118,15 +135,38 @@ export default function ChatInput({ onSend, onStop, streaming, disabled }) {
           </IconButton>
         </Tooltip>
 
+        {/* Mic button */}
+        {micSupported && (
+          <Tooltip title={listening ? 'Stop listening' : 'Voice input'} placement="top">
+            <IconButton
+              size="small"
+              onClick={listening ? stopListening : startListening}
+              disabled={disabled}
+              sx={{
+                color: listening ? tokens.status.error : tokens.text.muted,
+                bgcolor: listening ? alpha(tokens.status.error, 0.12) : 'transparent',
+                borderRadius: '8px', flexShrink: 0, mb: 0.25,
+                animation: listening ? 'pulse-mic 1.5s ease-in-out infinite' : 'none',
+                '@keyframes pulse-mic': {
+                  '0%, 100%': { boxShadow: `0 0 0 0 ${alpha(tokens.status.error, 0.4)}` },
+                  '50%': { boxShadow: `0 0 0 8px ${alpha(tokens.status.error, 0)}` },
+                },
+              }}
+            >
+              {listening ? <MicOffRounded sx={{ fontSize: 18 }} /> : <MicRounded sx={{ fontSize: 18 }} />}
+            </IconButton>
+          </Tooltip>
+        )}
+
         {/* Textarea */}
         <Box sx={{ flex: 1, minWidth: 0 }}>
           <TextareaAutosize
             ref={textareaRef}
-            value={value}
-            onChange={(e) => setValue(e.target.value)}
+            value={displayValue}
+            onChange={(e) => { if (!listening) setValue(e.target.value) }}
             onKeyDown={handleKeyDown}
             onFocus={() => !value && setShowSuggestions(true)}
-            placeholder="Ask WISE anything, or say 'add a task to…'"
+            placeholder={listening ? '🎙️ Listening…' : "Ask WISE anything, or say 'add a task to…'"}
             minRows={1}
             maxRows={6}
             disabled={disabled}
@@ -190,7 +230,7 @@ export default function ChatInput({ onSend, onStop, streaming, disabled }) {
 
       {/* Shift+enter hint */}
       <Typography variant="caption" sx={{ display: 'block', textAlign: 'center', mt: 0.75, color: tokens.text.muted }}>
-        Shift+Enter for new line · WISE has access to your tasks, calendar & goals
+        {listening ? '🎙️ Listening — speak naturally, then press send' : 'Shift+Enter for new line · Click 🎤 to talk · WISE has access to your tasks, calendar & goals'}
       </Typography>
     </Box>
   )
