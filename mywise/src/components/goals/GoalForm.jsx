@@ -142,7 +142,22 @@ export default function GoalForm({ goal, onSave, onCancel, loading }) {
         </Box>
       </Box>
 
-      <Box sx={{ display: 'flex', gap: 1.5, pt: 1 }}>
+      {/* The actions stay put at the bottom of the sheet rather than sitting
+          at the end of a scroll. On a phone the form is taller than the
+          screen, so a Save button that has to be scrolled to is a Save button
+          people do not find — and with the keyboard open there may be nowhere
+          left to scroll it into. Sticky means it is simply always there. */}
+      <Box sx={{
+        display: 'flex', gap: 1.5,
+        position: 'sticky', bottom: 0, zIndex: 1,
+        pt: 1.5,
+        pb: 'calc(4px + var(--safe-bottom))',
+        mt: 1,
+        // The sheet's own background, so content scrolling underneath does not
+        // show through the buttons.
+        background: `linear-gradient(to bottom, ${alpha(tokens.bg.raised, 0)} 0%, ${tokens.bg.raised} 14px)`,
+        borderTop: `1px solid ${tokens.border.subtle}`,
+      }}>
         <Button variant="contained" onClick={handleSubmit} disabled={!form.title.trim() || loading} sx={{ flex: 1 }}
           startIcon={loading ? <CircularProgress size={14} color="inherit" /> : null}>
           {loading ? 'Saving…' : goal ? 'Save Changes' : 'Create Goal'}

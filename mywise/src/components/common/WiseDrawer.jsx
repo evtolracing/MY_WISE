@@ -64,7 +64,11 @@ export function WiseDrawer({
             border: `1px solid ${tokens.border.default}`,
             borderBottom: 'none',
             boxShadow: '0 -20px 80px rgba(0,0,0,0.6)',
-            maxHeight: '96vh',
+            // dvh, not vh. On mobile Safari `vh` is the height WITHOUT the
+            // address bar, so a 96vh sheet is taller than the screen actually
+            // showing it and its last rows — which is where every form keeps
+            // its Save button — cannot be scrolled to at all.
+            maxHeight: '96dvh',
           }}
         >
           {/* Drag handle */}
@@ -119,7 +123,16 @@ export function WiseDrawer({
           )}
 
           {/* Scrollable content */}
-          <Box sx={{ flex: 1, overflow: 'auto', px: 3, py: 2 }}>
+          <Box sx={{
+            flex: 1, overflow: 'auto',
+            px: { xs: 2, sm: 3 }, py: 2,
+            // The home indicator overlays the bottom ~34px of an iPhone. With
+            // no clearance the last control in the sheet sits under it and is
+            // unreliable to tap even once it is scrollable.
+            pb: 'calc(16px + var(--safe-bottom))',
+            overscrollBehavior: 'contain',
+            WebkitOverflowScrolling: 'touch',
+          }}>
             {children}
           </Box>
         </Drawer.Content>
@@ -205,7 +218,11 @@ export function WiseRightDrawer({ open, onClose, title, subtitle, children, widt
             </Box>
 
             {/* Content */}
-            <Box sx={{ flex: 1, overflow: 'auto', px: 3, py: 2 }}>
+            <Box sx={{
+              flex: 1, overflow: 'auto', px: 3, py: 2,
+              pb: 'calc(16px + var(--safe-bottom))',
+              overscrollBehavior: 'contain',
+            }}>
               {children}
             </Box>
           </motion.div>

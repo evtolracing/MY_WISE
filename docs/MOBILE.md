@@ -89,6 +89,44 @@ the home-screen icon exposes.
 This is also most of the work a real wrapper needs later: a wrapper wants a
 manifest, icons, safe areas and a layout that does not assume a mouse.
 
+## Layering
+
+The tab bar is **z-index 900**, and that number matters more than it looks.
+
+It shipped at 1200. The bottom sheet (vaul) renders at 1000/1001, so the bar
+was drawn **on top of every open sheet** — covering the Save button at the foot
+of each edit form. No goal, task or event could be saved on a phone, and
+nothing errored: the button was simply not reachable.
+
+The order the app relies on:
+
+| Layer | z-index |
+|---|---|
+| Page content | — |
+| Header | 100 |
+| **Bottom tab bar** | **900** |
+| Bottom sheet + backdrop | 1000 / 1001 |
+| MUI drawer | 1200 |
+| MUI dialog / popover | 1300 |
+| Snackbar | 1400 |
+
+`zLayers.test.js` reads the source and fails if the bar ever rises above any of
+them. It is a source test rather than a render test because the number *is* the
+bug, and catching it by rendering would need the whole app up.
+
+## Forms in a sheet
+
+Two things had to be true before an edit form worked on a phone:
+
+**The sheet fits the screen.** It was `maxHeight: 96vh`, and `vh` on mobile
+Safari excludes the address bar — so the sheet was taller than the screen
+showing it and its last rows could not be scrolled to at all. Now `96dvh`.
+
+**The actions are sticky.** A Save button at the end of a scroll is one people
+do not find, and with the keyboard open there may be nowhere left to scroll it
+into. GoalForm, TaskForm and EventForm pin their buttons to the bottom of the
+sheet with a gradient behind them and `var(--safe-bottom)` of clearance.
+
 ## Gutters
 
 The desktop's 32px of padding on each side spends 16% of a 390px screen on
@@ -103,6 +141,9 @@ already use the same responsive gutters directly.
 ## Still to do
 
 - The remaining pages have desktop padding until they adopt `Page`.
+- Only three forms have sticky actions so far; any other form shown in a sheet
+  wants the same treatment, and `zLayers.test.js` is where to add it to the
+  list once it does.
 - Admin's tables scroll horizontally on a phone rather than reflowing.
 - No offline support. A service worker caching the shell and the knowledge base
   would let scripture and today's step open with no signal, and is the obvious

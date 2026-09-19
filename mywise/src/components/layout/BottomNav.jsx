@@ -71,7 +71,18 @@ export default function BottomNav({ isAdmin = false }) {
       <Paper
         elevation={0}
         sx={{
-          position: 'fixed', left: 0, right: 0, bottom: 0, zIndex: 1200,
+          position: 'fixed', left: 0, right: 0, bottom: 0,
+          // 900, deliberately.
+          //
+          // It has to be above page content and BELOW every overlay. The
+          // bottom sheet (vaul) sits at 1000/1001 and MUI's drawers and
+          // dialogs at 1200/1300 — so the 1200 this started at put the tab bar
+          // ON TOP of an open sheet, covering the Save button at the bottom of
+          // every edit form. Nothing could be saved on a phone.
+          //
+          // The header is at 100, so 900 clears page content comfortably while
+          // staying under the lot.
+          zIndex: 900,
           borderRadius: 0,
           borderTop: `1px solid ${C.border}`,
           borderLeft: 'none', borderRight: 'none', borderBottom: 'none',
