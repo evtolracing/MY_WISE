@@ -8,6 +8,7 @@ import {
 } from '@mui/icons-material'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { db } from '@/lib/supabase'
+import { useAuthStore } from '@/store/auth'
 import { tokens } from '@/theme'
 import { formatDistanceToNow } from 'date-fns'
 import AnimatedList from '@/components/common/AnimatedList'
@@ -17,12 +18,19 @@ export default function ConversationSidebar({ activeId, onSelect, onNew }) {
   const [search, setSearch] = useState('')
   const qc = useQueryClient()
 
+  const { user } = useAuthStore()
+
   const { data: conversations = [], isLoading } = useQuery({
     queryKey: ['conversations'],
     queryFn: async () => {
       const { data } = await db.conversations.list()
       return data ?? []
     },
+    // Every other query in the app carries this gate; this one was missing it,
+    // so on a cold load it fired before the session existed, came back empty
+    // (row-level security has nothing to show an anonymous request) and had to
+    // be fetched a second time once auth settled.
+    enabled: !!user,
   })
 
   const handleDelete = async (e, id) => {

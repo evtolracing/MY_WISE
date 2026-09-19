@@ -1,4 +1,4 @@
-import { useEffect, useRef, useMemo, Suspense, lazy } from 'react'
+import { useMemo, Suspense, lazy } from 'react'
 import { useNavigate } from 'react-router-dom'
 import {
   Box, Grid, Typography, Card, CardContent,
@@ -12,10 +12,6 @@ import {
   PauseCircleOutlineRounded, PlayArrowRounded, ScheduleRounded,
   EventRounded,
 } from '@mui/icons-material'
-import {
-  AreaChart, Area, XAxis, YAxis,
-  ResponsiveContainer, Tooltip as RechartsTooltip,
-} from 'recharts'
 import { format, isToday, isTomorrow, isPast, differenceInMinutes, subDays, isSameDay } from 'date-fns'
 // Parse a date-only string ('2026-03-07') as local midnight, not UTC
 function isDateToday(dateStr) {
@@ -36,8 +32,9 @@ function parseDateLocal(dateStr) {
   return new Date(dateStr)
 }
 import { tokens } from '@/theme'
+import { shouldRenderAmbient3D } from '@/lib/capability'
 import { useAuthStore } from '@/store/auth'
-import { useStaggerAnimation, gsap } from '@/lib/gsap'
+import { useStaggerAnimation, useEntrance } from '@/lib/entrance'
 import { SpringProgress, SpringCounter, AgentPulse, SpringCard } from '@/components/common/SpringAnimations'
 import { WiseTooltip } from '@/components/common/WiseTooltip'
 import AnimatedList from '@/components/common/AnimatedList'
@@ -48,11 +45,19 @@ import { useAgents } from '@/hooks/useAgents'
 import { useSetAtom } from 'jotai'
 import { selectedTaskAtom, taskDrawerOpenAtom } from '@/store/atoms'
 
+// Gated like the particle background: it shares the same 811kB three.js
+// chunk, so on a phone this one component was the largest thing the Dashboard
+// downloaded. A flat chart renders instead — see below.
 const LifeBalanceOrb = lazy(() =>
   import('@/components/three/LifeBalanceOrb').catch(() => ({
     default: () => null,
   }))
 )
+
+// recharts is 375kB and the chart it draws is below the fold on the route
+// people land on. Lazy, so the numbers at the top paint without waiting for it.
+// See components/dashboard/ActivityChart.jsx.
+const ActivityChart = lazy(() => import('@/components/dashboard/ActivityChart'))
 
 const PRIORITY_COLORS = {
   high: tokens.status.error, medium: tokens.status.warning, low: tokens.text.muted,
@@ -61,25 +66,14 @@ const PRIORITY_COLORS = {
 const AREA_COLORS = ['#D4AF52','#4A8870','#2E94C4','#E8A93C','#E05F5F','#9B8EFF']
 
 function StatCard({ icon: Icon, label, value, sub, color, trend, delay = 0, onClick }) {
-  const cardRef = useRef(null)
-  useEffect(() => {
-    if (!cardRef.current) return
-    const ctx = gsap.context(() => {
-      gsap.fromTo(cardRef.current,
-        { opacity: 0, y: 28, scale: 0.96 },
-        { opacity: 1, y: 0, scale: 1, duration: 0.55, ease: 'power3.out', delay }
-      )
-    })
-    return () => ctx.revert()
-    // Runs once on mount; `delay` is a stagger prop set once by the caller
-    // (Grid index), not something that should replay the entrance animation.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [])
+  // `delay` arrives in seconds from the caller's stagger table; useEntrance
+  // takes milliseconds, like every other timing in the DOM.
+  const cardRef = useEntrance({ y: 28, scale: 0.96, delay: delay * 1000, duration: 550 })
 
   return (
     <SpringCard sx={{ height: '100%' }}>
       <Card ref={cardRef} onClick={onClick} sx={{
-        height: '100%', position: 'relative', overflow: 'hidden', opacity: 0,
+        height: '100%', position: 'relative', overflow: 'hidden',
         cursor: onClick ? 'pointer' : 'default',
         transition: 'border-color 0.15s, box-shadow 0.15s',
         '&:hover': onClick ? { borderColor: alpha(color, 0.4), boxShadow: `0 0 24px ${alpha(color, 0.08)}` } : {},
@@ -154,12 +148,16 @@ function SectionCard({ title, actionLabel, onAction, children, sx = {} }) {
 }
 
 export default function Dashboard() {
+  // See lib/capability.js — three.js is skipped on phones, slow links and
+  // for anyone who asked for reduced motion.
+  const orb3d = useMemo(() => shouldRenderAmbient3D(), [])
+
   const navigate = useNavigate()
   const { profile, user } = useAuthStore()
   const setSelectedTask   = useSetAtom(selectedTaskAtom)
   const setTaskDrawerOpen = useSetAtom(taskDrawerOpenAtom)
-  const greetingRef  = useRef(null)
-  const insightRef   = useRef(null)
+  const greetingRef  = useEntrance({ y: -16, delay: 100, duration: 700 })
+  const insightRef   = useEntrance({ x: -20, y: 0, delay: 350, duration: 600 })
   const containerRef = useStaggerAnimation('[data-stagger]')
 
   // ── Hook into real Supabase data ──────────────────────────────────────────
@@ -292,33 +290,11 @@ export default function Dashboard() {
     return d
   }).length
 
-  useEffect(() => {
-    if (!greetingRef.current) return
-    const ctx = gsap.context(() => {
-      gsap.fromTo(greetingRef.current,
-        { opacity: 0, y: -16 },
-        { opacity: 1, y: 0, duration: 0.7, ease: 'power3.out', delay: 0.1 }
-      )
-    })
-    return () => ctx.revert()
-  }, [])
-
-  useEffect(() => {
-    if (!insightRef.current) return
-    const ctx = gsap.context(() => {
-      gsap.fromTo(insightRef.current,
-        { opacity: 0, x: -20 },
-        { opacity: 1, x: 0, duration: 0.6, ease: 'power3.out', delay: 0.35 }
-      )
-    })
-    return () => ctx.revert()
-  }, [])
-
   return (
     <Box ref={containerRef} sx={{ p: 3, maxWidth: 1400, mx: 'auto' }}>
 
       {/* Welcome header */}
-      <Box ref={greetingRef} sx={{ mb: 3, opacity: 0 }}>
+      <Box ref={greetingRef} sx={{ mb: 3 }}>
         <Box sx={{ display: 'flex', alignItems: 'flex-end', justifyContent: 'space-between', flexWrap: 'wrap', gap: 2 }}>
           <Box>
             <Typography sx={{
@@ -353,7 +329,7 @@ export default function Dashboard() {
       </Box>
 
       {/* WISE Insight banner */}
-      <Box ref={insightRef} sx={{ mb: 3, opacity: 0 }}>
+      <Box ref={insightRef} sx={{ mb: 3 }}>
         <Box sx={{
           p: 2, borderRadius: '12px',
           background: `linear-gradient(135deg, ${alpha(tokens.gold[400], 0.07)} 0%, ${alpha(tokens.sage[400], 0.04)} 100%)`,
@@ -414,25 +390,11 @@ export default function Dashboard() {
         <Grid item xs={12} md={8} data-stagger>
           <SectionCard title="Weekly Activity" actionLabel="Full analytics" onAction={() => navigate('/analytics')}>
             <Box sx={{ p: 2.5, pt: 2 }}>
-              <ResponsiveContainer width="100%" height={200}>
-                <AreaChart data={activityData} margin={{ top: 5, right: 5, left: -20, bottom: 0 }}>
-                  <defs>
-                    <linearGradient id="tg" x1="0" y1="0" x2="0" y2="1">
-                      <stop offset="5%"  stopColor={tokens.gold[400]} stopOpacity={0.3} />
-                      <stop offset="95%" stopColor={tokens.gold[400]} stopOpacity={0} />
-                    </linearGradient>
-                    <linearGradient id="fg" x1="0" y1="0" x2="0" y2="1">
-                      <stop offset="5%"  stopColor={tokens.sage[400]} stopOpacity={0.25} />
-                      <stop offset="95%" stopColor={tokens.sage[400]} stopOpacity={0} />
-                    </linearGradient>
-                  </defs>
-                  <XAxis dataKey="day" tick={{ fontSize: 11, fill: tokens.text.muted }} axisLine={false} tickLine={false} />
-                  <YAxis tick={{ fontSize: 11, fill: tokens.text.muted }} axisLine={false} tickLine={false} />
-                  <RechartsTooltip contentStyle={{ background: tokens.bg.raised, border: `1px solid ${tokens.border.default}`, borderRadius: 8, fontSize: 12 }} labelStyle={{ color: tokens.text.primary }} />
-                  <Area type="monotone" dataKey="tasks" stroke={tokens.gold[400]} strokeWidth={2} fill="url(#tg)" dot={false} name="Completed" />
-                  <Area type="monotone" dataKey="created" stroke={tokens.sage[400]} strokeWidth={2} fill="url(#fg)" dot={false} name="Created" />
-                </AreaChart>
-              </ResponsiveContainer>
+              {/* 200px is reserved by the fallback, so the rest of the card
+                  does not jump when the chart's chunk lands. */}
+              <Suspense fallback={<Skeleton variant="rounded" height={200} sx={{ bgcolor: alpha(tokens.gold[400], 0.04) }} />}>
+                <ActivityChart data={activityData} />
+              </Suspense>
               <Box sx={{ display: 'flex', gap: 3, mt: 1 }}>
                 {[{ color: tokens.gold[400], label: 'Tasks completed' }, { color: tokens.sage[400], label: 'Tasks created' }].map(({ color, label }) => (
                   <Box key={label} sx={{ display: 'flex', alignItems: 'center', gap: 0.75 }}>
@@ -449,9 +411,38 @@ export default function Dashboard() {
         <Grid item xs={12} md={4} data-stagger>
           <SectionCard title="Life Balance">
             <Box sx={{ px: 2, pt: 1, pb: 2 }}>
-              <Suspense fallback={<Box sx={{ height: 220, display: 'flex', alignItems: 'center', justifyContent: 'center' }}><Typography variant="caption" sx={{ color: tokens.text.muted }}>Loading 3D...</Typography></Box>}>
-                <LifeBalanceOrb data={lifeBalance} height={220} />
-              </Suspense>
+              {orb3d ? (
+                <Suspense fallback={<Box sx={{ height: 220, display: 'flex', alignItems: 'center', justifyContent: 'center' }}><Typography variant="caption" sx={{ color: tokens.text.muted }}>Loading 3D...</Typography></Box>}>
+                  <LifeBalanceOrb data={lifeBalance} height={220} />
+                </Suspense>
+              ) : (
+                // The same information, drawn in CSS. Not a degraded fallback
+                // so much as the honest version: the orb is a nice way to look
+                // at six numbers, and six bars are a clearer one.
+                <Box sx={{ height: 220, display: 'flex', flexDirection: 'column',
+                           justifyContent: 'center', gap: 1.25, px: 0.5 }}>
+                  {lifeBalance.map((item) => (
+                    <Box key={item.area}>
+                      <Box sx={{ display: 'flex', justifyContent: 'space-between', mb: 0.4 }}>
+                        <Typography sx={{ fontSize: '0.78rem', color: tokens.text.secondary }}>
+                          {item.area}
+                        </Typography>
+                        <Typography sx={{ fontSize: '0.78rem', color: tokens.text.muted }}>
+                          {item.value}%
+                        </Typography>
+                      </Box>
+                      <Box sx={{ height: 5, borderRadius: 3, overflow: 'hidden',
+                                 background: alpha(item.color ?? tokens.gold[400], 0.12) }}>
+                        <Box sx={{
+                          height: '100%', width: `${Math.max(0, Math.min(100, item.value))}%`,
+                          background: item.color ?? tokens.gold[400],
+                          borderRadius: 3, transition: 'width 400ms ease-out',
+                        }} />
+                      </Box>
+                    </Box>
+                  ))}
+                </Box>
+              )}
               <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 0.75, mt: 1 }}>
                 {lifeBalance.map((item, i) => (
                   <WiseTooltip key={item.area} content={`${item.area}: ${item.value}%`}>

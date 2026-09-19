@@ -1,4 +1,3 @@
-import { useEffect, useRef } from 'react'
 import { Box, Typography, Grid, alpha } from '@mui/material'
 import {
   TaskAltRounded, CalendarTodayRounded, AutoStoriesRounded,
@@ -6,7 +5,7 @@ import {
 } from '@mui/icons-material'
 import { motion } from 'framer-motion'
 import { tokens } from '@/theme'
-import { gsap } from '@/lib/gsap'
+import { useEntrance, useStaggerAnimation } from '@/lib/entrance'
 import { useAuthStore } from '@/store/auth'
 
 const CAPABILITIES = [
@@ -21,23 +20,8 @@ const CAPABILITIES = [
 export default function ChatWelcome({ onPrompt }) {
   const { profile, user } = useAuthStore()
   const name    = profile?.name ?? user?.email?.split('@')[0] ?? 'there'
-  const titleRef = useRef(null)
-  const gridRef  = useRef(null)
-
-  useEffect(() => {
-    const ctx = gsap.context(() => {
-      gsap.fromTo(titleRef.current,
-        { opacity: 0, y: 20 },
-        { opacity: 1, y: 0, duration: 0.6, ease: 'power3.out' }
-      )
-      gsap.fromTo(
-        gridRef.current?.querySelectorAll('[data-cap]') ?? [],
-        { opacity: 0, y: 20 },
-        { opacity: 1, y: 0, duration: 0.4, ease: 'power2.out', stagger: 0.06, delay: 0.3 }
-      )
-    })
-    return () => ctx.revert()
-  }, [])
+  const titleRef = useEntrance({ y: 20, duration: 600 })
+  const gridRef  = useStaggerAnimation('[data-cap]')
 
   return (
     <Box sx={{
@@ -47,7 +31,7 @@ export default function ChatWelcome({ onPrompt }) {
       maxWidth: 760, mx: 'auto', width: '100%',
     }}>
       {/* WISE logo */}
-      <Box ref={titleRef} sx={{ opacity: 0, mb: 4 }}>
+      <Box ref={titleRef} sx={{ mb: 4 }}>
         <motion.div
           animate={{ rotate: [0, 5, -5, 0] }}
           transition={{ duration: 4, repeat: Infinity, ease: 'easeInOut' }}
@@ -89,7 +73,6 @@ export default function ChatWelcome({ onPrompt }) {
                   background: tokens.bg.surface,
                   border: `1px solid ${tokens.border.subtle}`,
                   cursor: 'pointer', transition: 'all 0.15s',
-                  opacity: 0,
                   '&:hover': {
                     borderColor: alpha(cap.color, 0.4),
                     background: alpha(cap.color, 0.04),

@@ -35,10 +35,32 @@
     <title>MY WISE</title>
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <!--
+      Fonts, loaded without blocking the first paint.
+
+      A plain <link rel="stylesheet"> to Google Fonts is render-blocking: the
+      browser will not paint ANYTHING until that request completes, which on a
+      phone on mobile data is often the single longest thing between tapping
+      the icon and seeing the app. The media/onload trick applies it as soon as
+      it lands without holding up the page, and the noscript copy keeps it
+      working with JavaScript disabled.
+
+      All five weights are kept: 300 and 600 are used in a hundred places, and
+      dropping them would leave the browser synthesising a fake bold, which
+      looks wrong in a way that is hard to name and impossible to unsee.
+    -->
     <link
       href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Geist:wght@300;400;500;600;700&family=Geist+Mono:wght@400;500&display=swap"
       rel="stylesheet"
+      media="print"
+      onload="this.media='all'"
     />
+    <noscript>
+      <link
+        href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Geist:wght@300;400;500;600;700&family=Geist+Mono:wght@400;500&display=swap"
+        rel="stylesheet"
+      />
+    </noscript>
     <script>
       // Runs before first paint so the page never flashes the wrong palette.
       // Kept deliberately tiny and dependency-free; the values here must match

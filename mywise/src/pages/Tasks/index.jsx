@@ -43,7 +43,7 @@ import AnimatedList from '@/components/common/AnimatedList'
 import { VirtualList } from '@/components/common/VirtualList'
 import { SpringProgress } from '@/components/common/SpringAnimations'
 import { WiseTooltip } from '@/components/common/WiseTooltip'
-import { useStaggerAnimation } from '@/lib/gsap'
+import { useStaggerAnimation } from '@/lib/entrance'
 import DocumentUploadButton from '@/components/documents/DocumentUploadButton'
 
 const PRIORITY_COLORS = {

@@ -13,7 +13,7 @@ import { tokens } from '@/theme'
 import { useHabits } from '@/hooks/useHabits'
 import { SpringProgress, SpringCounter, SpringCard } from '@/components/common/SpringAnimations'
 import { WiseDrawer } from '@/components/common/WiseDrawer'
-import { useStaggerAnimation } from '@/lib/gsap'
+import { useStaggerAnimation } from '@/lib/entrance'
 
 const HABIT_COLORS = [
   tokens.gold[400], tokens.sage[400], tokens.ice[400],

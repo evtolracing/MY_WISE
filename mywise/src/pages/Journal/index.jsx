@@ -14,7 +14,7 @@ import { tokens } from '@/theme'
 import { useJournal } from '@/hooks/useJournal'
 import { WiseDrawer } from '@/components/common/WiseDrawer'
 import AnimatedList from '@/components/common/AnimatedList'
-import { useStaggerAnimation } from '@/lib/gsap'
+import { useStaggerAnimation } from '@/lib/entrance'
 
 const MOOD_LABELS = { 1:'😔', 2:'😕', 3:'😐', 4:'🙂', 5:'😊', 6:'😄', 7:'🌟', 8:'🔥', 9:'✨', 10:'🚀' }
 const MOOD_COLORS = {

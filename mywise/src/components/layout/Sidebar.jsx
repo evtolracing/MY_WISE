@@ -12,6 +12,7 @@ import {
   PowerRounded, SettingsRounded,
   ChevronLeftRounded, ChevronRightRounded, LightbulbRounded,
   PsychologyRounded, ShieldRounded,
+  WorkspacePremiumRounded,
 } from '@mui/icons-material'
 import { motion, AnimatePresence } from 'framer-motion'
 import { useAuthStore } from '@/store/auth'
@@ -57,6 +58,7 @@ const NAV_ITEMS = [
     section: 'System',
     items: [
       { label: 'Integrations', icon: PowerRounded, path: '/integrations', key: 'integrations' },
+      { label: 'Plans & billing', icon: WorkspacePremiumRounded, path: '/plans', key: 'plans' },
       { label: 'Settings', icon: SettingsRounded, path: '/settings', key: 'settings' },
       // Hidden unless the signed-in user is in admin_users. This only hides the
       // link — the admin edge function re-checks is_admin() on every action.

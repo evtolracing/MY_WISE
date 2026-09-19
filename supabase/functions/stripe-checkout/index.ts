@@ -13,6 +13,7 @@ import {
   userFromRequest,
   accountIdForUser,
 } from '../_shared/entitlements.ts'
+import { PRICE_ENV } from '../_shared/stripePrices.ts'
 
 const corsHeaders = {
   'Access-Control-Allow-Origin': '*',
@@ -35,24 +36,9 @@ Deno.serve(async (req) => {
 
     const { plan = 'pro', interval = 'month', returnUrl } = await req.json().catch(() => ({}))
 
-    // A table rather than nested ternaries. Three plans and two intervals is
-    // where a chain of ?: stops being readable and starts hiding a wrong pair
-    // — and a wrong pair here charges someone the other plan's price.
-    const PRICE_ENV: Record<string, Record<string, string>> = {
-      plus: {
-        month: 'STRIPE_PRICE_ID_PLUS_MONTHLY',
-        year:  'STRIPE_PRICE_ID_PLUS_ANNUAL',
-      },
-      pro: {
-        month: 'STRIPE_PRICE_ID_MONTHLY',
-        year:  'STRIPE_PRICE_ID_ANNUAL',
-      },
-      pro_unlimited: {
-        month: 'STRIPE_PRICE_ID_UNLIMITED_MONTHLY',
-        year:  'STRIPE_PRICE_ID_UNLIMITED_ANNUAL',
-      },
-    }
-
+    // The plan→price table moved to _shared/stripePrices.ts when the plans
+    // page needed it too. Two copies of this mapping is how a page shows one
+    // price and the card is charged another.
     if (!PRICE_ENV[plan]) {
       return json({ error: 'unknown_plan', plan }, 400)
     }

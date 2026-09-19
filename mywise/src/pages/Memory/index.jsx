@@ -14,7 +14,7 @@ import { tokens } from '@/theme'
 import {
   useMemory, CATEGORIES, CATEGORY_META, TERM_META, inferTerm,
 } from '@/hooks/useMemory'
-import { useStaggerAnimation } from '@/lib/gsap'
+import { useStaggerAnimation } from '@/lib/entrance'
 import KnowledgeBase from '@/components/memory/KnowledgeBase'
 
 function ExpiryBadge({ expiresAt }) {

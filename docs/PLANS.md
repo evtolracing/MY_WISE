@@ -80,3 +80,85 @@ included. Both would have been found by a customer rather than by a test.
 
 `sync_stripe_entitlement` needed nothing either, for the same reason: it
 already copies `COALESCE(sub.plan, 'pro')` onto the entitlement.
+
+## The plans page
+
+`/plans`, and where every Upgrade button in the app now leads. Before this,
+pressing Upgrade sent people straight to Stripe Checkout, where the only thing
+on screen was a number. Nobody buys a number — they buy the thing the number is
+for, and they can only do that if somebody tells them what it is.
+
+**Cards first, table second.** Each tier leads with a sentence about what it
+lets you *do*, then five or six plain-language points. The eleven-row
+comparison sits underneath, collapsed on a phone. Those answer two different
+questions asked at two different moments: "what would I be able to do" comes
+first, and a table of limits does not answer it.
+
+**Each paid tier says what it does not do.** `PLAN_COPY[key].catch` — Free runs
+out partway through a busy week, Plus is the standard model, Pro has a fixed
+credit. A pricing page that only lists what you get is one people stop
+believing.
+
+### Prices come from Stripe, always
+
+`stripe-prices` reads the configured price IDs, asks Stripe what they cost, and
+caches for five minutes. **No amount is ever typed into the frontend.** A page
+saying $99 while the card is charged $129 is a chargeback, and the person is
+right.
+
+The plan→price-ID table moved to `_shared/stripePrices.ts` so checkout and the
+pricing page read the same mapping. Two copies of it is exactly how you display
+one price and charge another.
+
+If Stripe is unreachable the page still renders everything each plan includes
+and says prices are not loading — better than a blank screen, and much better
+than a confident `$0`.
+
+### The annual saving is computed, never typed
+
+`annualSaving()` takes the two real amounts and **rounds the percentage down**.
+Claiming 20% and delivering 19.6% is the one error on this page that costs
+trust outright. An annual price that is not actually cheaper produces no badge
+at all rather than "Save 0%".
+
+The badge beside the toggle shows the **smallest** saving across the plans, not
+the largest — it sits next to a control, so it reads as a promise about
+whichever plan the person picks next, and only the smallest is true of all of
+them.
+
+On the yearly tab the big number is the per-month equivalent, because people
+compare plans per month — with the amount actually charged stated directly
+underneath. Hiding that is how a pricing page becomes a complaint.
+
+### Copy cannot drift from the limits
+
+`plans.test.js` asserts that the sentences agree with `PLAN_FEATURES`: the
+message counts quoted in the copy match the table, Free's copy never mentions
+agents (and its catch says so), and no tier claims the frontier model unless
+the table gives it. The drift this catches is silent — a limit changes in SQL,
+the table is updated, and the sentence promising the old number stays exactly
+where it was.
+
+### Shown once after signup
+
+Everyone starts on Free. `PlansWelcomeGate` sends a brand-new account to
+`/plans?welcome=1` once, with "Start on Free — you are already on it" at the
+bottom.
+
+Once, and the fact lives on `profiles.plans_seen_at` rather than in
+localStorage — otherwise it returns on their phone, after clearing cookies, and
+on a second laptop. A pricing page that keeps coming back is a nag screen.
+
+The gate errs toward **not** interrupting: while the profile is loading, or if
+it fails to load, nothing happens. Wrongly skipping the welcome costs one
+person one look at a page they can reach from Settings; wrongly showing it
+bounces someone out of the app they were trying to use.
+
+Existing accounts were backfilled in the migration, so nobody who has been
+using the app gets a welcome screen.
+
+### Changing an existing subscription
+
+Someone already paying who picks a different tier goes to the **Stripe portal**,
+not to a fresh checkout — that is where proration is handled and where they can
+see what the change will actually cost.

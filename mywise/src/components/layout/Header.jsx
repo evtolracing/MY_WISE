@@ -27,10 +27,6 @@ export default function Header() {
       <Box
         component="header"
         sx={{
-          // Shorter on a phone, and 12px of gutter rather than 24 — on a
-          // 390px screen the desktop padding spends an eighth of the width on
-          // nothing.
-          minHeight: { xs: 52, md: 64 },
           display: 'flex',
           alignItems: 'center',
           px: { xs: 1.5, md: 3 },
@@ -45,7 +41,12 @@ export default function Header() {
           // Standalone on iOS paints behind the status bar, so the header has
           // to hold its own clearance or the title sits under the clock.
           pt: 'var(--safe-top)',
+          // Shorter on a phone, plus the status bar's clearance. One `height`
+          // only: an earlier version declared it twice and the first was
+          // silently dead — the build warns about it, which is how it was
+          // found.
           height: { xs: 'calc(52px + var(--safe-top))', md: 'calc(64px + var(--safe-top))' },
+          minHeight: { xs: 'calc(52px + var(--safe-top))', md: 'calc(64px + var(--safe-top))' },
           pl: { xs: 'max(12px, var(--safe-left))', md: 3 },
           pr: { xs: 'max(12px, var(--safe-right))', md: 3 },
         }}

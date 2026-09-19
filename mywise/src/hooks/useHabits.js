@@ -4,6 +4,11 @@ import { useAuthStore } from '@/store/auth'
 import { toast } from '@/lib/toast'
 import { format, subDays, eachDayOfInterval } from 'date-fns'
 
+// How much log history rides along with the habits list. The list needs
+// "done today" and the 21-day mini heatmap; anything older belongs to the
+// per-habit log query, which asks for its own range.
+export const HABIT_LOG_WINDOW_DAYS = 30
+
 export const habitKeys = {
   all:    ['habits'],
   list:   () => ['habits', 'list'],
@@ -22,6 +27,18 @@ export function useHabits() {
     queryFn: async () => {
       const todayStr = format(new Date(), 'yyyy-MM-dd')
 
+      // Only the recent window comes down with the habits.
+      //
+      // This nested select had no date filter, so opening the Habits page
+      // downloaded every log a person had ever written — ten habits kept for a
+      // year is ~3,650 rows — and all of it to answer two questions: was this
+      // done today, and which of the last three weeks were. On a phone that is
+      // the difference between the page appearing and the page arriving.
+      //
+      // 30 days, not 21, so the mini heatmap (which draws the last 21) still
+      // has a margin either side of a timezone boundary.
+      const sinceStr = format(subDays(new Date(), HABIT_LOG_WINDOW_DAYS), 'yyyy-MM-dd')
+
       const { data: habits, error } = await supabase
         .from('habits')
         .select(`
@@ -30,6 +47,7 @@ export function useHabits() {
           habit_logs(id, logged_date, value, note)
         `)
         .eq('active', true)
+        .gte('habit_logs.logged_date', sinceStr)
         .order('sort_order')
 
       if (error) throw error

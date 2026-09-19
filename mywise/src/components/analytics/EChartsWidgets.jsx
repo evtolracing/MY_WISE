@@ -1,7 +1,33 @@
-import ReactECharts from 'echarts-for-react'
+// echarts, assembled by hand.
+//
+// `import ReactECharts from 'echarts-for-react'` pulls the whole library: every
+// chart type, every coordinate system, both renderers. That is 1,062kB — the
+// single largest thing this app downloads — to draw two charts, and it lands on
+// the Analytics page as one blocking parse before anything appears.
+//
+// The modular entry point ships nothing by default and registers only what is
+// named below. Adding a chart here means adding its import: if a new option
+// references something unregistered echarts warns in the console and draws
+// nothing, rather than failing loudly, so check new charts in the browser.
+import * as echarts from 'echarts/core'
+import { HeatmapChart, SankeyChart } from 'echarts/charts'
+import {
+  CalendarComponent, TooltipComponent, VisualMapComponent,
+} from 'echarts/components'
+import { CanvasRenderer } from 'echarts/renderers'
+import ReactECharts from 'echarts-for-react/lib/core'
 import { Box, Typography } from '@mui/material'
 import { tokens } from '@/theme'
 import { format, subDays, eachDayOfInterval } from 'date-fns'
+
+echarts.use([
+  HeatmapChart,       // the habit calendar's squares
+  SankeyChart,        // the time-flow diagram
+  CalendarComponent,  // the calendar coordinate system under the heatmap
+  TooltipComponent,   // both charts have hover tooltips
+  VisualMapComponent, // the heatmap's intensity → colour mapping
+  CanvasRenderer,     // both charts pass opts={{ renderer: 'canvas' }}
+])
 
 // Generate empty calendar data as fallback (no fake random data)
 function generateEmptyCalendarData() {
@@ -91,6 +117,7 @@ export function HabitHeatmap({ data: propData, title = 'Habit Activity' }) {
     <Box>
       <Typography variant="h4" sx={{ mb: 1.5 }}>{title}</Typography>
       <ReactECharts
+        echarts={echarts}
         option={option}
         style={{ height: 140, width: '100%' }}
         opts={{ renderer: 'canvas' }}
@@ -173,6 +200,7 @@ export function LifeSankeyChart({ data: propData }) {
     <Box>
       <Typography variant="h4" sx={{ mb: 1.5 }}>Time Flow</Typography>
       <ReactECharts
+        echarts={echarts}
         option={option}
         style={{ height: 300, width: '100%' }}
         opts={{ renderer: 'canvas' }}

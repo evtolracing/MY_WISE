@@ -22,10 +22,12 @@ import {
   DashboardRounded, ChatRounded, CalendarMonthRounded, SelfImprovementRounded,
   MoreHorizRounded, TaskAltRounded, TrackChangesRounded, SmartToyRounded,
   PsychologyRounded, BarChartRounded, AutoStoriesRounded, FitnessCenterRounded,
-  PowerRounded, SettingsRounded, ShieldRounded,
+  PowerRounded, SettingsRounded, ShieldRounded, WorkspacePremiumRounded,
 } from '@mui/icons-material'
 import { tokens } from '@/theme'
 import { phoneTabs, moreGroups, activeKeyForPath } from '@/lib/navigation'
+import { useAgents } from '@/hooks/useAgents'
+import { summariseAgents } from '@/lib/agentActivity'
 
 const ICONS = {
   dashboard: DashboardRounded,
@@ -40,6 +42,7 @@ const ICONS = {
   journal: AutoStoriesRounded,
   habits: FitnessCenterRounded,
   integrations: PowerRounded,
+  plans: WorkspacePremiumRounded,
   settings: SettingsRounded,
   admin: ShieldRounded,
 }
@@ -56,6 +59,16 @@ export default function BottomNav({ isAdmin = false }) {
   const navigate = useNavigate()
   const { pathname } = useLocation()
   const [moreOpen, setMoreOpen] = useState(false)
+
+  // The floating agent bubble is desktop-only — bottom-right is where this
+  // bar's last button lives, and a bubble over it made More untappable. Its
+  // job was ambient awareness, so that job moves here rather than being
+  // dropped: a dot on the tab, and the detail inside the sheet.
+  //
+  // Same query key as everywhere else, so react-query serves it from cache
+  // rather than making a second request.
+  const { agents } = useAgents()
+  const activity = summariseAgents(agents)
 
   const tabs = phoneTabs()
   const activeKey = activeKeyForPath(pathname)
@@ -113,6 +126,10 @@ export default function BottomNav({ isAdmin = false }) {
             icon={<MoreHorizRounded sx={{ fontSize: 22 }} />}
             label="More"
             active={onMore || moreOpen}
+            // A quiet dot rather than a number. What matters at this size is
+            // "something is happening"; how many is a question for the sheet,
+            // and a badge with a digit in it on a 70px tab is just noise.
+            dot={activity.busy}
             onClick={() => setMoreOpen(true)}
           />
         </Box>
@@ -137,6 +154,38 @@ export default function BottomNav({ isAdmin = false }) {
           <Box sx={{ width: 36, height: 4, borderRadius: 2,
                      background: alpha(C.muted, 0.4) }} />
         </Box>
+
+        {/* What the agents are doing, at the top where the bubble used to be
+            in the corner of the eye. Only when there is something to say —
+            "No agents yet" as the first row of a menu is a poor greeting. */}
+        {(activity.busy || activity.active > 0) && (
+          <ListItemButton
+            onClick={() => go('/agents')}
+            sx={{
+              mx: 1.5, mb: 0.5, borderRadius: 1.5, minHeight: 52,
+              border: `1px solid ${alpha(C.accent, activity.busy ? 0.35 : 0.15)}`,
+              background: alpha(C.accent, activity.busy ? 0.07 : 0.03),
+            }}
+          >
+            <ListItemIcon sx={{ minWidth: 38, position: 'relative' }}>
+              <SmartToyRounded sx={{ fontSize: 20, color: C.accent }} />
+              {activity.busy && (
+                <Box sx={{
+                  position: 'absolute', top: -1, left: 16,
+                  width: 7, height: 7, borderRadius: '50%',
+                  background: tokens.status.success,
+                  boxShadow: `0 0 6px ${tokens.status.success}`,
+                }} />
+              )}
+            </ListItemIcon>
+            <ListItemText
+              primary={activity.label}
+              secondary={activity.detail}
+              primaryTypographyProps={{ fontSize: '0.92rem', color: C.primary }}
+              secondaryTypographyProps={{ fontSize: '0.76rem', color: C.muted }}
+            />
+          </ListItemButton>
+        )}
 
         <List sx={{ pb: 2 }}>
           {moreGroups({ isAdmin }).map((group, gi) => (
@@ -183,7 +232,7 @@ export default function BottomNav({ isAdmin = false }) {
   )
 }
 
-function Tab({ icon, label, active, onClick }) {
+function Tab({ icon, label, active, onClick, dot = false }) {
   return (
     <Box
       component="button"
@@ -205,7 +254,17 @@ function Tab({ icon, label, active, onClick }) {
         transition: 'color 120ms',
       }}
     >
-      {icon}
+      <Box sx={{ position: 'relative', display: 'flex' }}>
+        {icon}
+        {dot && (
+          <Box sx={{
+            position: 'absolute', top: -1, right: -3,
+            width: 7, height: 7, borderRadius: '50%',
+            background: tokens.status.success,
+            boxShadow: `0 0 6px ${tokens.status.success}`,
+          }} />
+        )}
+      </Box>
       <Typography sx={{
         fontSize: '0.64rem', fontWeight: active ? 600 : 500,
         lineHeight: 1, letterSpacing: '0.01em',

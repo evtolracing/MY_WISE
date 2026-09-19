@@ -114,6 +114,23 @@ The order the app relies on:
 them. It is a source test rather than a render test because the number *is* the
 bug, and catching it by rendering would need the whole app up.
 
+### Nothing else may float in that corner
+
+The agent tracker sat fixed in the bottom-right at z-index 1200 — which on a
+phone is exactly where the tab bar's last button is, so **More could not be
+tapped**. It is now desktop-only.
+
+Hidden rather than moved: the empty corner it wants does not exist on a phone.
+But its job was ambient awareness, so that job moved rather than being dropped
+— the More tab carries a dot when an agent is running, and the top of the More
+sheet shows the same counts, from the same `summariseAgents()` both surfaces
+read. A bubble saying "2 running" beside a menu saying "idle" is how people
+stop trusting a status indicator altogether.
+
+`zLayers.test.js` asserts the tracker stays hidden on phones and that the
+counts remain reachable, because anything else pinned to a corner will land in
+the same place.
+
 ## Forms in a sheet
 
 Two things had to be true before an edit form worked on a phone:

@@ -15,7 +15,7 @@ import { useIntegrations, useWebhooks } from '@/hooks/useProfile'
 import { auth } from '@/lib/supabase'
 import { toast } from '@/lib/toast'
 import { SpringCard } from '@/components/common/SpringAnimations'
-import { useStaggerAnimation } from '@/lib/gsap'
+import { useStaggerAnimation } from '@/lib/entrance'
 
 // ─── Available integration catalog ──────────────────────────────────────────────
 const INTEGRATION_CATALOG = [

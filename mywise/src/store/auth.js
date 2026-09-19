@@ -38,12 +38,18 @@ export const useAuthStore = create((set, get) => ({
     }
   },
 
+  // Returns the row as well as storing it, so the caller can seed react-query
+  // with it. useProfile() reads the same row under the ['profile'] key; without
+  // the hand-off the profiles table is fetched twice on every cold start, once
+  // by each system, neither aware of the other.
   loadProfile: async (userId) => {
     try {
       const { data } = await db.profile.get(userId)
       if (data) set({ profile: data })
+      return data ?? null
     } catch (err) {
       console.error('Profile load error:', err)
+      return null
     }
   },
 

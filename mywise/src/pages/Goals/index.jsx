@@ -13,7 +13,7 @@ import GoalCard from '@/components/goals/GoalCard'
 import GoalForm from '@/components/goals/GoalForm'
 import { WiseDrawer } from '@/components/common/WiseDrawer'
 import { SpringCounter, SpringProgress } from '@/components/common/SpringAnimations'
-import { useStaggerAnimation } from '@/lib/gsap'
+import { useStaggerAnimation } from '@/lib/entrance'
 import DocumentUploadButton from '@/components/documents/DocumentUploadButton'
 
 const AREA_COLORS = {

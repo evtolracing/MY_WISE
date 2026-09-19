@@ -1,5 +1,5 @@
 import { useState, useEffect } from 'react'
-import { Box, Typography, alpha, IconButton, Chip, Tooltip } from '@mui/material'
+import { Box, Typography, alpha, IconButton, Chip, Tooltip, useMediaQuery } from '@mui/material'
 import {
   CloseRounded, ExpandLessRounded, ExpandMoreRounded,
 } from '@mui/icons-material'
@@ -79,18 +79,42 @@ export default function FloatingAgentTracker() {
   const [breathe, setBreathe] = useState(true)
   const { agents = [] } = useAgents()
 
+  // Desktop only, decided in JavaScript rather than in CSS.
+  //
+  // This used to rely on `display: { xs: 'none', md: 'flex' }` alone, and the
+  // bubble kept turning up on phones anyway — sitting on the bottom tab bar,
+  // which is the one place it must never be, because that is where More lives.
+  //
+  // A display rule is a suggestion that anything later in the cascade can
+  // overrule, and this component is a fixed-position element wrapped in a
+  // Tooltip and two framer-motion divs, all of which write their own styles.
+  // Not rendering cannot be overruled.
+  //
+  // It also stops the breathing interval below from ticking every three
+  // seconds, forever, on a phone, for a bubble nobody can see.
+  const isDesktop = useMediaQuery((t) => t.breakpoints.up('md'), {
+    // False for the first frame, so the bubble never flashes over the tab bar
+    // before the media query has had a chance to answer.
+    noSsr: false,
+  })
+
   const activeAgents = agents.filter((a) => a.active)
   const scheduledCount = activeAgents.filter((a) => a.trigger_type === 'schedule').length
   const runningCount = agents.filter((a) => a._running).length
   const totalActive = activeAgents.length
 
-  // Breathing animation cycle
+  // Breathing animation cycle. Only while there is something to breathe —
+  // hooks run whether or not the component renders anything, so without the
+  // guard this re-rendered a null every three seconds on every phone.
   useEffect(() => {
+    if (!isDesktop) return undefined
     const interval = setInterval(() => setBreathe((b) => !b), 3000)
     return () => clearInterval(interval)
-  }, [])
+  }, [isDesktop])
 
-  if (dismissed) return null
+  // Both gates, in this order. The counts are not lost on a phone: BottomNav
+  // shows the same summary on the More tab and at the top of its sheet.
+  if (dismissed || !isDesktop) return null
 
   return (
     <Box sx={{
@@ -98,7 +122,15 @@ export default function FloatingAgentTracker() {
       bottom: 20,
       right: 20,
       zIndex: 1200,
-      display: 'flex',
+      // Desktop only.
+      //
+      // Bottom-right is empty space on a laptop and the single worst corner on
+      // a phone: it is exactly where the tab bar's last button sits, and a
+      // floating bubble over it means More cannot be tapped.
+      //
+      // The signal is not lost — BottomNav shows the same counts on the More
+      // tab and at the top of its sheet, from the same summariseAgents().
+      display: { xs: 'none', md: 'flex' },
       flexDirection: 'column',
       alignItems: 'flex-end',
       gap: 1,

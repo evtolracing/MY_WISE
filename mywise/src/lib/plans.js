@@ -80,6 +80,92 @@ export const PLAN_FEATURES = [
   { label: 'Webhooks',                      limit: 'webhooks',                   free: '—',          plus: '—',          pro: 'Yes',         pro_unlimited: 'Yes' },
 ]
 
+/**
+ * What each plan is FOR, in sentences.
+ *
+ * Separate from PLAN_FEATURES on purpose. That table answers "how many agent
+ * runs does Pro get" — a question someone asks once they have already decided
+ * to compare. This answers "what would I be able to do", which is the question
+ * they actually have first, and a table of numbers does not answer it.
+ *
+ * Nothing here invents a capability. Every line maps to a row of PLAN_FEATURES
+ * or to something the app demonstrably does; `planCopyMatchesFeatures` in the
+ * tests is what keeps it that way when the limits change.
+ */
+export const PLAN_COPY = {
+  free: {
+    summary:
+      'Everything you need to run your own life — tasks, goals, habits, a journal, ' +
+      'the calendar, and your spiritual practice. WISE is there to ask, in small doses.',
+    points: [
+      'Tasks, goals, habits, journal and calendar — no limits on any of them',
+      '25 questions a month to WISE',
+      'Your spiritual journey: paths, prayer list, daily rhythm, readings',
+      'One text in the knowledge base — enough for a whole Bible',
+      'Import 3 documents a month',
+      'A month of history in Analytics',
+    ],
+    catch: 'No agents, no calendar sync, and WISE runs out partway through a busy week.',
+  },
+
+  plus: {
+    summary:
+      'For when you have started relying on it. WISE answers six times as often, agents ' +
+      'run errands in the background, and your calendar stays in step with Google.',
+    points: [
+      'Everything in Free',
+      '150 questions a month — six times as many',
+      '3 agents, running up to 30 times a day',
+      'Google Calendar sync, both ways',
+      '5 texts in the knowledge base, 25 document imports a month',
+      'Six months of history',
+      'Top up with more credit whenever you want',
+    ],
+    catch: 'Standard model. Pro is where WISE gets noticeably sharper.',
+  },
+
+  pro: {
+    summary:
+      'The frontier model, and enough of it to work alongside you all day. This is the ' +
+      'version people mean when they say the assistant is doing real work.',
+    points: [
+      'Everything in Plus',
+      'The frontier model — better reasoning, longer memory, fewer mistakes',
+      '500 questions a month',
+      '10 agents, up to 100 runs a day',
+      '20 texts in the knowledge base, 100 imports a month',
+      'Complete analytics history',
+      'Webhooks, for wiring WISE into whatever else you use',
+    ],
+    catch: 'A fixed monthly credit. Heavy weeks can still reach the end of it.',
+  },
+
+  pro_unlimited: {
+    summary:
+      'Twice the credit, and nothing stops when it runs low — usage simply keeps going ' +
+      'and you top up when you choose. For people whose work depends on it.',
+    points: [
+      'Everything in Pro',
+      'Double the monthly credit',
+      'Messages, agent runs and imports draw on credit rather than a monthly cap',
+      '50 agents',
+      '50 texts in the knowledge base',
+      'Top up any time, at cost plus the standard margin',
+    ],
+    catch: null,
+  },
+}
+
+/**
+ * The one line under a plan's name on the card.
+ *
+ * Short enough to read at a glance on a phone, where four cards stack and
+ * nobody reads the third paragraph of the second one.
+ */
+export function planHeadline(key) {
+  return PLANS[key]?.tagline ?? ''
+}
+
 /** Usage meters shown to non-metered plans, in display order. */
 export const USAGE_METERS = [
   { metric: 'chat_messages',    limitKey: 'chat_messages_per_month',    label: 'WISE messages',    period: 'this month' },

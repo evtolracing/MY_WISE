@@ -350,6 +350,36 @@ export function buildTheme(mode = 'dark') {
           background: alpha(tokens.gold[400], 0.25),
           color: tokens.text.primary,
         },
+
+        // ── Entrance animation ───────────────────────────────────────────
+        //
+        // Every "fade up into place" in this app runs off this one keyframe.
+        // It replaces GSAP, which was 150kB (58kB gzipped) of animation engine
+        // — with ScrollTrigger, Flip and TextPlugin all registered and none of
+        // them used — imported by ten pages including the one people land on,
+        // to do exactly this and nothing else.
+        //
+        // The distance and scale are per-element, set inline as custom
+        // properties by src/lib/entrance.js. The fallbacks here are what an
+        // element gets if it sets neither.
+        '@keyframes wise-rise-in': {
+          from: {
+            opacity: 0,
+            transform: 'translate3d(var(--wise-rise-x, 0px), var(--wise-rise-y, 24px), 0) scale(var(--wise-rise-scale, 1))',
+          },
+          to: { opacity: 1, transform: 'none' },
+        },
+
+        // An entrance animation is decoration, and this is the one preference
+        // that says decoration is unwelcome. GSAP never checked; CSS can, for
+        // free, and the content is simply there instead.
+        '@media (prefers-reduced-motion: reduce)': {
+          '[data-wise-entrance]': {
+            animation: 'none !important',
+            opacity: '1 !important',
+            transform: 'none !important',
+          },
+        },
       },
     },
 

@@ -14,7 +14,7 @@ import AgentCard from '@/components/agents/AgentCard'
 import AgentForm from '@/components/agents/AgentForm'
 import { WiseDrawer } from '@/components/common/WiseDrawer'
 import { SpringCounter } from '@/components/common/SpringAnimations'
-import { useStaggerAnimation } from '@/lib/gsap'
+import { useStaggerAnimation } from '@/lib/entrance'
 
 const CATEGORY_COLORS = {
   productivity: tokens.gold[400],

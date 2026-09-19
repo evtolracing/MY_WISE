@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest'
 import {
   usageFraction, formatQuota, isUnlimited, isUpgradeError,
-  PLAN_FEATURES, USAGE_METERS,
+  PLAN_FEATURES, USAGE_METERS, PLAN_COPY, PLAN_ORDER,
 } from '../plans'
 
 describe('isUnlimited', () => {
@@ -97,7 +97,7 @@ describe('plan metadata', () => {
 import {
   formatMicros, dollarsToMicros, microsToDollars,
   creditFraction, daysOfCreditLeft, isCreditError,
-  MICROS_PER_DOLLAR, PLANS, PLAN_ORDER, PLAN_RANK, isUpgrade, nextPlan,
+  MICROS_PER_DOLLAR, PLANS, PLAN_RANK, isUpgrade, nextPlan,
 } from '../plans'
 
 describe('money conversion', () => {
@@ -296,5 +296,86 @@ describe('the comparison table', () => {
     const r = row('AI model')
     expect(r.plus).toBe('Standard')
     expect(r.pro).toBe('Frontier')
+  })
+})
+
+// ─── The plan copy ────────────────────────────────────────────────────────────
+//
+// Marketing copy drifts away from the product silently: the limit changes in
+// SQL, the table is updated, and the sentence promising the old number stays
+// exactly where it was. These assertions are what tie the two together.
+
+describe('PLAN_COPY', () => {
+  it('covers every plan, in the same set as PLANS', () => {
+    expect(Object.keys(PLAN_COPY).sort()).toEqual(PLAN_ORDER.slice().sort())
+  })
+
+  it('gives each plan a summary and some points', () => {
+    for (const key of PLAN_ORDER) {
+      const c = PLAN_COPY[key]
+      expect(c.summary, key).toBeTruthy()
+      expect(c.points.length, key).toBeGreaterThanOrEqual(4)
+      for (const p of c.points) expect(typeof p).toBe('string')
+    }
+  })
+
+  it('keeps the summaries short enough to read on a phone', () => {
+    for (const key of PLAN_ORDER) {
+      expect(PLAN_COPY[key].summary.length, key).toBeLessThanOrEqual(220)
+    }
+  })
+
+  it('says out loud what each paid plan does not do', () => {
+    // A pricing page that only lists what you get is a pricing page people
+    // stop believing. The top tier is the only one with nothing to warn about.
+    for (const key of ['free', 'plus', 'pro']) {
+      expect(PLAN_COPY[key].catch, key).toBeTruthy()
+    }
+    expect(PLAN_COPY.pro_unlimited.catch).toBeNull()
+  })
+
+  it('has every tier above Free build on the one below', () => {
+    // "Everything in X" is the promise the ladder rests on; without it people
+    // read each tier as a separate product and assume they lose things.
+    expect(PLAN_COPY.plus.points[0]).toMatch(/Everything in Free/i)
+    expect(PLAN_COPY.pro.points[0]).toMatch(/Everything in Plus/i)
+    expect(PLAN_COPY.pro_unlimited.points[0]).toMatch(/Everything in Pro/i)
+  })
+
+  it('quotes numbers that match the comparison table', () => {
+    // The specific drift this catches: chat_messages_per_month changes in SQL,
+    // PLAN_FEATURES is updated, and the sentence promising the old number is
+    // left behind — so the page and the product disagree about what was sold.
+    const row = PLAN_FEATURES.find((f) => f.limit === 'chat_messages_per_month')
+
+    for (const key of ['free', 'plus', 'pro']) {
+      const promised = row[key].match(/^([\d,]+)/)?.[1]
+      const inCopy = PLAN_COPY[key].points.join(' ')
+      expect(inCopy, `${key} copy should mention ${promised} messages`).toContain(promised)
+    }
+  })
+
+  it('agrees with the table about which plans get agents', () => {
+    const row = PLAN_FEATURES.find((f) => f.limit === 'agents_max')
+    expect(row.free).toBe('—')
+    // Free's copy must not promise agents, and must say so in the catch.
+    expect(PLAN_COPY.free.points.join(' ')).not.toMatch(/\bagents?\b/i)
+    expect(PLAN_COPY.free.catch).toMatch(/agent/i)
+
+    for (const key of ['plus', 'pro', 'pro_unlimited']) {
+      expect(PLAN_COPY[key].points.join(' '), key).toMatch(/agent/i)
+    }
+  })
+
+  it('only claims the frontier model where the table gives it', () => {
+    const row = PLAN_FEATURES.find((f) => f.limit === 'model_tier')
+    for (const key of PLAN_ORDER) {
+      const claims = /frontier/i.test(PLAN_COPY[key].points.join(' '))
+      const has = /frontier/i.test(row[key])
+      // Pro Unlimited inherits it through "Everything in Pro" rather than
+      // repeating it, so claiming is allowed to be narrower than having —
+      // never wider.
+      if (claims) expect(has, `${key} claims the frontier model`).toBe(true)
+    }
   })
 })

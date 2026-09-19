@@ -11,6 +11,11 @@ export const memoryKeys = {
 
 const SHORT_TERM_TTL_DAYS = 7
 
+// A ceiling, not a pagination scheme. The memory list is ordered by term then
+// importance, so the 500 that come back are the 500 that matter most; the
+// alternative was an unbounded select that grows for the life of the account.
+const MEMORY_PAGE_SIZE = 500
+
 export const CATEGORIES = ['identity','goal','preference','relationship','context','health','work']
 export const CATEGORY_META = {
   identity:     { label: 'Who I am',    color: '#D4AF37', emoji: '👤' },
@@ -51,20 +56,34 @@ export function useMemory() {
   const query = useQuery({
     queryKey: memoryKeys.list('all'),
     queryFn: async () => {
+      const nowIso = new Date().toISOString()
       const { data, error } = await supabase
         .from('wise_memories')
         .select('*')
         .eq('confirmed', true)
+        // Expired rows are dropped by the database rather than downloaded and
+        // then thrown away here. `or` is needed because a null expires_at
+        // means "never expires" and a plain gt() would exclude those rows.
+        .or(`expires_at.is.null,expires_at.gt.${nowIso}`)
         .order('memory_term')
         .order('importance', { ascending: false })
         .order('last_accessed', { ascending: false })
+        .limit(MEMORY_PAGE_SIZE)
       if (error) throw error
+      // Belt and braces: the clock moves between the request and the render,
+      // and a row can expire in that gap.
       const now = new Date()
       return (data ?? []).filter((m) => !m.expires_at || new Date(m.expires_at) > now)
     },
     enabled: !!user,
     staleTime: 60_000,
-    refetchInterval: 5 * 60_000,
+    // Was 5 minutes, on a select('*') with no limit. Memories are written by
+    // the assistant during a conversation, so they do change under you — but
+    // the mutations in this hook already invalidate the key, so the poll only
+    // catches writes made in another tab or by a background agent. Fifteen
+    // minutes is often enough for that, and refetchIntervalInBackground stays
+    // off by default so a backgrounded tab stops asking entirely.
+    refetchInterval: 15 * 60_000,
   })
 
   const addMemory = useMutation({

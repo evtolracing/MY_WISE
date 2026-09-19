@@ -53,6 +53,7 @@ export const NAV_GROUPS = [
     label: null,
     items: [
       { key: 'integrations', label: 'Integrations', short: 'Apps', path: '/integrations' },
+      { key: 'plans', label: 'Plans & billing', short: 'Plans', path: '/plans' },
       { key: 'settings', label: 'Settings', short: 'Settings', path: '/settings' },
       { key: 'admin', label: 'Admin', short: 'Admin', path: '/admin', adminOnly: true },
     ],

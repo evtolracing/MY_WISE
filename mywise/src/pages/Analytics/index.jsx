@@ -2,7 +2,7 @@ import { Box, Grid, Typography, Card, alpha, Skeleton } from '@mui/material'
 import { tokens } from '@/theme'
 import { HabitHeatmap, LifeSankeyChart } from '@/components/analytics/EChartsWidgets'
 import { SpringCounter, SpringProgress } from '@/components/common/SpringAnimations'
-import { useStaggerAnimation } from '@/lib/gsap'
+import { useStaggerAnimation } from '@/lib/entrance'
 import { useAnalytics } from '@/hooks/useAnalytics'
 
 function StatCard({ label, value, suffix, color, decimals = 0, loading }) {

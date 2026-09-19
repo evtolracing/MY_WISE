@@ -1,7 +1,7 @@
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { supabase } from '@/lib/supabase'
 import { useAuthStore } from '@/store/auth'
-import { toast } from '@/lib/toast'
+import { toast } from '@/components/common/WiseToaster'
 
 export const profileKeys = {
   profile:      ['profile'],
@@ -232,4 +232,27 @@ export function useWebhooks() {
     deleteWebhook: deleteWebhook.mutate,
     toggleWebhook: toggleWebhook.mutate,
   }
+}
+
+/**
+ * Record that the plans page has been seen.
+ *
+ * Server-side rather than in localStorage: otherwise the welcome page returns
+ * on their phone, again after clearing cookies, and again on a second laptop.
+ * A pricing page you cannot get rid of reads as a nag screen.
+ *
+ * Failure is deliberately silent. The worst case is being shown the plans one
+ * more time, and a red toast saying "could not mark plans seen" would be
+ * noise about something nobody asked for.
+ */
+export function useMarkPlansSeen() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: async () => {
+      const { error } = await supabase.rpc('mark_plans_seen')
+      if (error) throw error
+    },
+    onSuccess: () => qc.invalidateQueries({ queryKey: ['profile'] }),
+    onError: (e) => console.warn('[profile] could not mark plans seen:', e.message),
+  })
 }

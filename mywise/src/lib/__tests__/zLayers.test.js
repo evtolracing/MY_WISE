@@ -102,3 +102,53 @@ describe('form actions stay reachable', () => {
     })
   }
 })
+
+/**
+ * Nothing else may float over the tab bar.
+ *
+ * The agent tracker sat fixed in the bottom-right at z-index 1200 — which on a
+ * phone is exactly where the bar's last button is, so More could not be
+ * tapped. Anything else pinned to a corner will land in the same place.
+ */
+describe('nothing floats over the tab bar on a phone', () => {
+  const tracker = read('components/common/FloatingAgentTracker.jsx')
+
+  it('the agent tracker is hidden on phones', () => {
+    // Hidden, not moved: the corner it wants does not exist on a phone. Its
+    // counts move into the More sheet instead, from the same summary.
+    expect(tracker).toMatch(/display:\s*\{\s*xs:\s*'none'/)
+  })
+
+  // The display rule alone was not enough — the bubble kept appearing over the
+  // tab bar on phones. A `display` declaration is a suggestion that anything
+  // later in the cascade can overrule, and this component is a fixed-position
+  // element inside a Tooltip and two framer-motion divs, all of which write
+  // their own styles. So it does not render at all below md; that cannot be
+  // overruled by CSS, and it stops the breathing interval too.
+  it('the agent tracker does not render at all below md', () => {
+    // Bounded rather than greedy: the callback form is
+    // `useMediaQuery((t) => t.breakpoints.up('md'), …)`, so the pattern has to
+    // step over the arrow function's own parentheses.
+    expect(tracker, 'should ask the breakpoint').toMatch(/useMediaQuery\([\s\S]{0,40}breakpoints\.up\('md'\)/)
+    expect(tracker, 'and bail out before rendering').toMatch(/if\s*\([\s\S]{0,30}!isDesktop\)\s*return null/)
+  })
+
+  it('and stops its timer when it is not rendering', () => {
+    expect(tracker).toMatch(/if\s*\(!isDesktop\)\s*return undefined/)
+  })
+
+  it('and the counts it used to show are still reachable', () => {
+    const nav = read('components/layout/BottomNav.jsx')
+    expect(nav, 'More should carry the agent summary').toMatch(/summariseAgents/)
+    expect(nav, 'and flag it on the tab itself').toMatch(/dot=\{activity\.busy\}/)
+  })
+
+  // React Query Devtools v5 put its toggle in the bottom-right at z-index
+  // 99999 — on top of the agent tracker, which could then not be opened at all
+  // in development. There is no z-index that wins against 99999, so the fix is
+  // the corner, not the layer.
+  it('the query devtools button keeps out of the tracker corner', () => {
+    const app = read('App.jsx')
+    expect(app).toMatch(/ReactQueryDevtools[^>]*buttonPosition="bottom-left"/s)
+  })
+})
