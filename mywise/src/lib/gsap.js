@@ -27,6 +27,10 @@ export function useMountAnimation(options = {}) {
       gsap.fromTo(ref.current, from, { ...to, delay })
     })
     return () => ctx.revert()
+    // Runs once on mount by design. `options` is usually a fresh object
+    // literal from the caller every render; depending on from/to/delay would
+    // replay the animation on every render instead of once.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
 
   return ref
@@ -56,6 +60,9 @@ export function useStaggerAnimation(selector = '[data-stagger]', deps = []) {
       )
     }, containerRef)
     return () => ctx.revert()
+    // `deps` is the caller-controlled re-run trigger by design; `selector` is
+    // effectively static configuration, not reactive state.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, deps)
 
   return containerRef
@@ -83,6 +90,9 @@ export function useCountAnimation(target, duration = 1.2, decimals = 0) {
       })
     })
     return () => ctx.revert()
+    // Only `target` should retrigger the count; duration/decimals are display
+    // configuration, not the thing being animated.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [target])
 
   return ref
@@ -103,6 +113,9 @@ export function useTypewriter(text, speed = 0.03) {
       })
     })
     return () => ctx.revert()
+    // Only `text` should retrigger the typing effect; `speed` is static
+    // configuration for this instance.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [text])
 
   return ref
@@ -131,6 +144,8 @@ export function useScrollReveal(options = {}) {
       })
     })
     return () => ctx.revert()
+    // Runs once on mount by design, same reasoning as useMountAnimation above.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
 
   return ref

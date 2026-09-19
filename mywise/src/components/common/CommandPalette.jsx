@@ -1,13 +1,12 @@
-import { useState, useEffect, useRef } from 'react'
+import { useState, useEffect, useRef, useCallback } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { Box, Typography, InputBase, Divider, alpha } from '@mui/material'
+import { Box, Typography, InputBase, alpha } from '@mui/material'
 import {
   SearchRounded, DashboardRounded, ChatRounded, TaskAltRounded,
   TrackChangesRounded, CalendarMonthRounded, SmartToyRounded,
   AutoStoriesRounded, BarChartRounded, AddRounded, ArrowForwardRounded,
 } from '@mui/icons-material'
 import { motion, AnimatePresence } from 'framer-motion'
-import * as Dialog from '@radix-ui/react-dialog'
 import { useUIStore } from '@/store/ui'
 import { tokens } from '@/theme'
 
@@ -54,6 +53,14 @@ export default function CommandPalette() {
   const allItems = filtered.flatMap((g) => g.items)
 
   // Keyboard handler
+  const executeCommand = useCallback((item) => {
+    if (item.path) {
+      navigate(item.path)
+    }
+    // Handle actions
+    closeCommandPalette()
+  }, [navigate, closeCommandPalette])
+
   useEffect(() => {
     const handler = (e) => {
       if ((e.metaKey || e.ctrlKey) && e.key === 'k') {
@@ -81,7 +88,7 @@ export default function CommandPalette() {
     }
     window.addEventListener('keydown', handler)
     return () => window.removeEventListener('keydown', handler)
-  }, [commandPaletteOpen, selectedIndex, allItems])
+  }, [commandPaletteOpen, selectedIndex, allItems, closeCommandPalette, executeCommand, toggleCommandPalette])
 
   useEffect(() => {
     if (commandPaletteOpen) {
@@ -94,14 +101,6 @@ export default function CommandPalette() {
   useEffect(() => {
     setSelectedIndex(0)
   }, [query])
-
-  function executeCommand(item) {
-    if (item.path) {
-      navigate(item.path)
-    }
-    // Handle actions
-    closeCommandPalette()
-  }
 
   let itemCounter = 0
 
@@ -193,7 +192,7 @@ export default function CommandPalette() {
             <Box sx={{ maxHeight: 400, overflowY: 'auto', py: 1 }}>
               {filtered.length === 0 ? (
                 <Box sx={{ px: 2.5, py: 4, textAlign: 'center' }}>
-                  <Typography variant="body2">No commands found for "{query}"</Typography>
+                  <Typography variant="body2">No commands found for &quot;{query}&quot;</Typography>
                 </Box>
               ) : (
                 filtered.map((group) => (

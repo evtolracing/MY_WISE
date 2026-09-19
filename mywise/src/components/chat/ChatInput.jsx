@@ -3,8 +3,8 @@ import {
   Box, IconButton, Typography, Chip, alpha, Tooltip,
 } from '@mui/material'
 import {
-  SendRounded, StopRounded, AttachFileRounded,
-  AutoAwesomeRounded, KeyboardReturnRounded,
+  SendRounded, StopRounded,
+  AutoAwesomeRounded,
   MicRounded, MicOffRounded,
 } from '@mui/icons-material'
 import { motion, AnimatePresence } from 'framer-motion'

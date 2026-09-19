@@ -54,8 +54,8 @@ function SpendCapDialog({ open, onClose, currentMicros, onSave, saving }) {
           Spending limit
         </Typography>
         <Typography sx={{ fontSize: '0.8rem', color: tokens.text.muted, mb: 2.5, lineHeight: 1.6 }}>
-          WISE stops rather than spending more than this in a month. It's here so
-          a runaway agent can't produce a bill you didn't expect.
+          WISE stops rather than spending more than this in a month. It&apos;s here so
+          a runaway agent can&apos;t produce a bill you didn&apos;t expect.
         </Typography>
 
         <TextField
@@ -149,7 +149,7 @@ export default function CreditsPanel() {
       <Box sx={{ display: 'flex', gap: 2, flexWrap: 'wrap', mb: 2.5 }}>
         {allowance > 0 && (
           <Typography sx={{ fontSize: '0.76rem', color: tokens.text.muted }}>
-            {formatMicros(allowanceLeft)} of this month's {formatMicros(allowance)}
+            {formatMicros(allowanceLeft)} of this month&apos;s {formatMicros(allowance)}
           </Typography>
         )}
         {purchased > 0 && (
@@ -214,7 +214,7 @@ export default function CreditsPanel() {
           </Box>
 
           <Typography sx={{ fontSize: '0.72rem', color: tokens.text.muted, mb: 2.5, lineHeight: 1.6 }}>
-            Credit never expires and is used only after this month's included
+            Credit never expires and is used only after this month&apos;s included
             allowance runs out.
           </Typography>
         </>

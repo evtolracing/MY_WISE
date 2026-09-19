@@ -1,7 +1,7 @@
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { supabase } from '@/lib/supabase'
 import { useAuthStore } from '@/store/auth'
-import { toast } from '@/components/common/WiseToaster'
+import { toast } from '@/lib/toast'
 
 export const goalKeys = {
   all:    ['goals'],
@@ -89,7 +89,7 @@ export function useGoals(filters = {}) {
   const updateGoal = useMutation({
     mutationFn: async ({ id, milestones, ...updates }) => {
       // Only send known goal columns — strip form-only fields
-      const { msInput, ...goalFields } = updates
+      const { msInput: _msInput, ...goalFields } = updates
       const { data, error } = await supabase
         .from('goals')
         .update({ ...goalFields, updated_at: new Date().toISOString() })
@@ -221,7 +221,9 @@ export function useGoals(filters = {}) {
           try {
             const ev = JSON.parse(line.slice(6))
             if (ev.type === 'text') full += ev.delta
-          } catch {}
+          } catch {
+            // A keep-alive or partial SSE chunk; nothing to parse yet.
+          }
         }
       }
 

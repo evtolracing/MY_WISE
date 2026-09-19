@@ -5,16 +5,15 @@ import {
 } from '@mui/material'
 import {
   AddRounded, SearchRounded, SmartToyRounded,
-  AutoAwesomeRounded, FlashOnRounded,
+  AutoAwesomeRounded,
 } from '@mui/icons-material'
-import { motion, AnimatePresence } from 'framer-motion'
+import { AnimatePresence } from 'framer-motion'
 import { tokens } from '@/theme'
 import { useAgents } from '@/hooks/useAgents'
 import AgentCard from '@/components/agents/AgentCard'
 import AgentForm from '@/components/agents/AgentForm'
 import { WiseDrawer } from '@/components/common/WiseDrawer'
-import { SpringCard, SpringCounter, AgentPulse } from '@/components/common/SpringAnimations'
-import AnimatedList from '@/components/common/AnimatedList'
+import { SpringCounter } from '@/components/common/SpringAnimations'
 import { useStaggerAnimation } from '@/lib/gsap'
 
 const CATEGORY_COLORS = {

@@ -3,15 +3,14 @@ import { useNavigate } from 'react-router-dom'
 import { useSetAtom } from 'jotai'
 import {
   Box, Typography, Button, IconButton, ToggleButton,
-  ToggleButtonGroup, alpha, Tooltip, Popover, Chip,
+  ToggleButtonGroup, alpha, Tooltip, Popover,
 } from '@mui/material'
 import {
   ChevronLeftRounded, ChevronRightRounded, TodayRounded,
   AddRounded, SyncRounded, CalendarViewMonthRounded,
-  CalendarViewWeekRounded, OpenInNewRounded,
+  CalendarViewWeekRounded,
 } from '@mui/icons-material'
 import { format, addMonths, subMonths, addWeeks, subWeeks } from 'date-fns'
-import { motion } from 'framer-motion'
 import { tokens } from '@/theme'
 import { useEvents } from '@/hooks/useEvents'
 import { MonthGrid, WeekGrid, EventDetail } from '@/components/calendar/CalendarGrid'
@@ -42,7 +41,7 @@ export default function CalendarPage() {
   const [taskDrawerTitle, setTaskDrawerTitle] = useState('')
 
   const {
-    events, isLoading,
+    events,
     createEvent, updateEvent, deleteEvent,
     syncGoogle, isSyncing,
   } = useEvents(viewDate, viewMode)
@@ -78,11 +77,6 @@ export default function CalendarPage() {
     setPopoverEvent(null)
     setDrawerOpen(true)
   }
-
-  const openEventDetail = useCallback((event, anchor) => {
-    setPopoverEvent(event)
-    setPopoverAnchor(anchor ?? null)
-  }, [])
 
   const handleEventClick = useCallback((event) => {
     const isTask = event._calType === 'task'

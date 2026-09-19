@@ -2,7 +2,7 @@ import { useState, useCallback, useRef, useEffect } from 'react'
 import { supabase, db } from '@/lib/supabase'
 import { useAuthStore } from '@/store/auth'
 import { useQueryClient } from '@tanstack/react-query'
-import { toast } from '@/components/common/WiseToaster'
+import { toast } from '@/lib/toast'
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 // Message roles: 'user' | 'assistant' | 'tool_result'
@@ -35,7 +35,6 @@ async function buildContext(userId) {
 
 // ─── Main useChat hook ────────────────────────────────────────────────────────
 export function useChat(conversationId = null) {
-  const { user, session } = useAuthStore()
   const queryClient       = useQueryClient()
 
   const [messages, setMessages]             = useState([])

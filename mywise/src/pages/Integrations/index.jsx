@@ -1,19 +1,19 @@
 import { useState } from 'react'
 import {
-  Box, Typography, Button, Switch, alpha, Chip, Divider,
-  TextField, Checkbox, FormControlLabel, IconButton,
-  CircularProgress, Tooltip,
+  Box, Typography, Button, Switch, alpha, Chip,
+  TextField, IconButton,
+  Tooltip,
 } from '@mui/material'
 import {
-  LinkRounded, LinkOffRounded, SyncRounded, AddRounded,
+  LinkRounded, LinkOffRounded, AddRounded,
   DeleteRounded, WebhookRounded, CheckCircleRounded,
-  OpenInNewRounded, ContentCopyRounded,
+  ContentCopyRounded,
 } from '@mui/icons-material'
 import { motion, AnimatePresence } from 'framer-motion'
 import { tokens } from '@/theme'
 import { useIntegrations, useWebhooks } from '@/hooks/useProfile'
 import { auth } from '@/lib/supabase'
-import { toast } from '@/components/common/WiseToaster'
+import { toast } from '@/lib/toast'
 import { SpringCard } from '@/components/common/SpringAnimations'
 import { useStaggerAnimation } from '@/lib/gsap'
 
@@ -235,7 +235,7 @@ export default function IntegrationsPage() {
   const containerRef = useStaggerAnimation()
   const [addingWebhook, setAddingWebhook] = useState(false)
 
-  const { integrations, isLoading, disconnectIntegration, toggleSync } = useIntegrations()
+  const { integrations, disconnectIntegration, toggleSync } = useIntegrations()
   const { webhooks, createWebhook, deleteWebhook, toggleWebhook } = useWebhooks()
 
   const getConnected = (key) => integrations.find((i) => i.provider === key)

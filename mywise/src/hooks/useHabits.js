@@ -1,7 +1,7 @@
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { supabase } from '@/lib/supabase'
 import { useAuthStore } from '@/store/auth'
-import { toast } from '@/components/common/WiseToaster'
+import { toast } from '@/lib/toast'
 import { format, subDays, eachDayOfInterval } from 'date-fns'
 
 export const habitKeys = {
@@ -120,7 +120,7 @@ export function useHabits() {
       return { prev }
     },
     onError: (_, __, ctx) => qc.setQueryData(habitKeys.list(), ctx?.prev),
-    onSuccess: (_, { habitId }) => {
+    onSuccess: () => {
       qc.invalidateQueries({ queryKey: habitKeys.all })
       toast.success('Habit logged ✓')
     },

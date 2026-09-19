@@ -1,7 +1,7 @@
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { supabase } from '@/lib/supabase'
 import { useAuthStore } from '@/store/auth'
-import { toast } from '@/components/common/WiseToaster'
+import { toast } from '@/lib/toast'
 import { addDays } from 'date-fns'
 
 export const memoryKeys = {
@@ -168,7 +168,9 @@ ${conversationText.slice(0, 3000)}`,
         const { done, value } = await reader.read(); if (done) break
         for (const line of decoder.decode(value, { stream: true }).split('\n')) {
           if (!line.startsWith('data: ')) continue
-          try { const ev = JSON.parse(line.slice(6)); if (ev.type === 'text') full += ev.delta } catch {}
+          try { const ev = JSON.parse(line.slice(6)); if (ev.type === 'text') full += ev.delta } catch {
+            // A keep-alive or partial SSE chunk; nothing to parse yet.
+          }
         }
       }
       const memories = JSON.parse(full.replace(/```json|```/g, '').trim())

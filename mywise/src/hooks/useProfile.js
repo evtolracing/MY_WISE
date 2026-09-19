@@ -1,7 +1,7 @@
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { supabase } from '@/lib/supabase'
 import { useAuthStore } from '@/store/auth'
-import { toast } from '@/components/common/WiseToaster'
+import { toast } from '@/lib/toast'
 
 export const profileKeys = {
   profile:      ['profile'],

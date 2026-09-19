@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react'
+import { useMemo } from 'react'
 import { Box, Typography, alpha, Chip, Button } from '@mui/material'
 import {
   startOfMonth, endOfMonth, startOfWeek, endOfWeek,
@@ -7,7 +7,6 @@ import {
   startOfDay, addMinutes,
 } from 'date-fns'
 import { OpenInNewRounded } from '@mui/icons-material'
-import { motion } from 'framer-motion'
 import { tokens } from '@/theme'
 
 const HOUR_HEIGHT = 56  // px per hour in week view
@@ -49,7 +48,7 @@ export function MonthGrid({ viewDate, events, onDayClick, onEventClick }) {
 
       {/* Day cells */}
       <Box sx={{ flex: 1, display: 'grid', gridTemplateColumns: 'repeat(7, 1fr)', gridTemplateRows: `repeat(${days.length / 7}, 1fr)`, overflow: 'auto' }}>
-        {days.map((day, i) => {
+        {days.map((day, _i) => {
           const key      = format(day, 'yyyy-MM-dd')
           const dayEvents = eventsByDay[key] ?? []
           const isCurrentMonth = isSameMonth(day, viewDate)
@@ -245,7 +244,7 @@ export function WeekGrid({ viewDate, events, onSlotClick, onEventClick }) {
 }
 
 // ─── Event pill (used in month view) ─────────────────────────────────────────
-export function EventPill({ event, onClick, compact }) {
+export function EventPill({ event, onClick }) {
   const color = event.color ?? tokens.gold[400]
   const isTask = event._calType === 'task'
   const isGoal = event._calType === 'goal'

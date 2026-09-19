@@ -15,12 +15,4 @@ export function AnimatedList({ children, as = 'div', sx = {}, duration = 180, ..
   )
 }
 
-/**
- * useAnimatedRef — use the auto-animate ref directly on any element.
- */
-export function useAnimatedRef(options = {}) {
-  const [parent] = useAutoAnimate({ duration: 200, easing: 'ease-out', ...options })
-  return parent
-}
-
 export default AnimatedList

@@ -6,7 +6,6 @@ import {
 import {
   AddRounded, SearchRounded, ChatRounded, DeleteRounded,
 } from '@mui/icons-material'
-import { motion, AnimatePresence } from 'framer-motion'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { db } from '@/lib/supabase'
 import { tokens } from '@/theme'

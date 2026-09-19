@@ -2,7 +2,7 @@ import { useEffect, useRef, useMemo, Suspense, lazy } from 'react'
 import { useNavigate } from 'react-router-dom'
 import {
   Box, Grid, Typography, Card, CardContent,
-  LinearProgress, Chip, alpha, IconButton, Skeleton,
+  Chip, alpha, Skeleton,
 } from '@mui/material'
 import {
   TaskAltRounded, TrackChangesRounded, SmartToyRounded,
@@ -16,7 +16,7 @@ import {
   AreaChart, Area, XAxis, YAxis,
   ResponsiveContainer, Tooltip as RechartsTooltip,
 } from 'recharts'
-import { format, isToday, isTomorrow, isPast, startOfWeek, endOfWeek, differenceInMinutes, subDays, isSameDay } from 'date-fns'
+import { format, isToday, isTomorrow, isPast, differenceInMinutes, subDays, isSameDay } from 'date-fns'
 // Parse a date-only string ('2026-03-07') as local midnight, not UTC
 function isDateToday(dateStr) {
   if (!dateStr) return false
@@ -37,7 +37,7 @@ function parseDateLocal(dateStr) {
 }
 import { tokens } from '@/theme'
 import { useAuthStore } from '@/store/auth'
-import { useStaggerAnimation, useCountAnimation, gsap } from '@/lib/gsap'
+import { useStaggerAnimation, gsap } from '@/lib/gsap'
 import { SpringProgress, SpringCounter, AgentPulse, SpringCard } from '@/components/common/SpringAnimations'
 import { WiseTooltip } from '@/components/common/WiseTooltip'
 import AnimatedList from '@/components/common/AnimatedList'
@@ -71,6 +71,9 @@ function StatCard({ icon: Icon, label, value, sub, color, trend, delay = 0, onCl
       )
     })
     return () => ctx.revert()
+    // Runs once on mount; `delay` is a stagger prop set once by the caller
+    // (Grid index), not something that should replay the entrance animation.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
 
   return (
@@ -161,13 +164,11 @@ export default function Dashboard() {
 
   // ── Hook into real Supabase data ──────────────────────────────────────────
   const { tasks, isLoading: tasksLoading }   = useTasks()
-  const { goals, isLoading: goalsLoading }   = useGoals()
+  const { goals }   = useGoals()
   const upcomingQuery                         = useUpcomingEvents(5)
   const todayEventsQuery                      = useTodayEvents()
   const { agents, isLoading: agentsLoading } = useAgents()
-  const rawUpcoming   = upcomingQuery.data ?? []
   const eventsLoading  = upcomingQuery.isLoading
-  const todayEvents   = todayEventsQuery.data ?? []
 
   const now      = new Date()
   const hour     = now.getHours()
@@ -194,6 +195,7 @@ export default function Dashboard() {
 
   // Merge today's calendar events with today's tasks into a unified schedule
   const todaySchedule = useMemo(() => {
+    const todayEvents = todayEventsQuery.data ?? []
     const taskItems = todayTasksOnly.map((t) => ({
       ...t,
       _scheduleType: 'task',
@@ -209,7 +211,7 @@ export default function Dashboard() {
     return [...taskItems, ...eventItems]
       .sort((a, b) => a._sortTime - b._sortTime)
       .slice(0, 14)
-  }, [todayTasksOnly, todayEvents])
+  }, [todayTasksOnly, todayEventsQuery.data])
 
   const completedToday = todayTasksOnly.filter((t) => t.status === 'done').length
   const totalTodayTasks = todayTasksOnly.length
@@ -233,15 +235,16 @@ export default function Dashboard() {
 
   const nearComplete = activeGoals.filter((g) => (g.progress ?? 0) >= 75).length
 
-  const upcomingEvents = useMemo(() =>
-    rawUpcoming.map((e) => {
+  const upcomingEvents = useMemo(() => {
+    const rawUpcoming = upcomingQuery.data ?? []
+    return rawUpcoming.map((e) => {
       const start = new Date(e.start_at)
       const end   = new Date(e.end_at)
       const mins  = differenceInMinutes(end, start)
       const dur   = mins >= 60 ? `${Math.round(mins / 60)}h` : `${mins}m`
       return { ...e, time: format(start, 'h:mm a'), duration: dur, today: isToday(start) }
-    }),
-  [rawUpcoming])
+    })
+  }, [upcomingQuery.data])
 
   const activeAgents = useMemo(() =>
     (agents ?? []).filter((a) => a.enabled !== false).slice(0, 5),
@@ -261,6 +264,10 @@ export default function Dashboard() {
       return { day: dayNames[d.getDay()], tasks: completed, created }
     })
     return counts
+    // `now` anchors the 7-day window to the moment the component mounted;
+    // recomputing on every render as time passes would not change which day
+    // bucket "today" falls into except right at a midnight boundary.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [tasks])
 
   // ── Life balance from goals per area ──────────────────────────────────────
@@ -333,7 +340,7 @@ export default function Dashboard() {
           </Box>
           <Box>
             <Typography sx={{ fontSize: '0.75rem', color: tokens.text.muted, mb: 0.75 }}>
-              Today's Progress
+              Today&apos;s Progress
             </Typography>
             <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.5 }}>
               <SpringProgress value={completionPct} height={6} sx={{ width: 120 }} />

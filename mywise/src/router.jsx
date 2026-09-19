@@ -14,6 +14,7 @@ import AnalyticsPage from '@/pages/Analytics'
 import IntegrationsPage from '@/pages/Integrations'
 import SettingsPage from '@/pages/Settings'
 import MemoryPage from '@/pages/Memory'
+import JourneyPage from '@/pages/Journey'
 import AdminPage from '@/pages/Admin'
 import ProtectedRoute from '@/components/common/ProtectedRoute'
 
@@ -41,6 +42,7 @@ export const router = createBrowserRouter([
       { path: 'agents', element: <AgentsPage /> },
       { path: 'journal', element: <JournalPage /> },
       { path: 'habits', element: <HabitsPage /> },
+      { path: 'journey', element: <JourneyPage /> },
       { path: 'analytics', element: <AnalyticsPage /> },
       { path: 'integrations', element: <IntegrationsPage /> },
       { path: 'settings', element: <SettingsPage /> },

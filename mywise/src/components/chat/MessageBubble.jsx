@@ -1,5 +1,4 @@
-import { useRef, useEffect } from 'react'
-import { Box, Typography, alpha, Chip, CircularProgress, IconButton, Tooltip } from '@mui/material'
+import { Box, Typography, alpha, CircularProgress, IconButton, Tooltip } from '@mui/material'
 import {
   AutoAwesomeRounded, PersonRounded, BuildRounded,
   CheckCircleRounded, ErrorRounded, TaskAltRounded,
@@ -177,7 +176,6 @@ function renderInline(text) {
 // ─── Tool use indicator ───────────────────────────────────────────────────────
 function ToolIndicator({ tool }) {
   const cfg = TOOL_CONFIG[tool.name] || { label: tool.name, icon: BuildRounded, color: tokens.text.muted }
-  const Icon = cfg.icon
   const isRunning = tool.status === 'running'
 
   return (
@@ -230,7 +228,7 @@ export function MessageBubble({ message, tools = [] }) {
   const { speak, stop, speaking, supported: ttsSupported } = useTextToSpeech({ rate: 1.05 })
 
   // Tools relevant to this assistant message
-  const myTools = tools.filter((t) => !isUser)
+  const myTools = tools.filter((_t) => !isUser)
 
   return (
     <motion.div

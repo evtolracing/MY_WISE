@@ -1,22 +1,20 @@
-import { useState, useCallback, useEffect } from 'react'
+import { useState } from 'react'
 import {
   Box, Typography, Button, TextField, Chip, alpha,
   IconButton, InputAdornment, CircularProgress, Slider,
 } from '@mui/material'
 import {
   AddRounded, SearchRounded, AutoAwesomeRounded,
-  DeleteRounded, CalendarTodayRounded, EditRounded,
-  SentimentSatisfiedRounded,
+  DeleteRounded, EditRounded,
 } from '@mui/icons-material'
 import TextareaAutosize from 'react-textarea-autosize'
-import { format, formatDistanceToNow } from 'date-fns'
-import { motion, AnimatePresence } from 'framer-motion'
+import { format } from 'date-fns'
+import { motion } from 'framer-motion'
 import { tokens } from '@/theme'
 import { useJournal } from '@/hooks/useJournal'
 import { WiseDrawer } from '@/components/common/WiseDrawer'
 import AnimatedList from '@/components/common/AnimatedList'
 import { useStaggerAnimation } from '@/lib/gsap'
-import { toast } from '@/components/common/WiseToaster'
 
 const MOOD_LABELS = { 1:'😔', 2:'😕', 3:'😐', 4:'🙂', 5:'😊', 6:'😄', 7:'🌟', 8:'🔥', 9:'✨', 10:'🚀' }
 const MOOD_COLORS = {
@@ -314,10 +312,10 @@ export default function JournalPage() {
           {format(new Date(), 'EEEE')}
         </Typography>
         <Typography sx={{ fontSize: '0.9rem', color: tokens.text.muted, mb: 3, maxWidth: 380, lineHeight: 1.6 }}>
-          "{JOURNAL_PROMPTS[new Date().getDay() % JOURNAL_PROMPTS.length]}"
+          &quot;{JOURNAL_PROMPTS[new Date().getDay() % JOURNAL_PROMPTS.length]}&quot;
         </Typography>
         <Button variant="outlined" size="large" startIcon={<EditRounded />} onClick={openCreate}>
-          Write today's entry
+          Write today&apos;s entry
         </Button>
       </Box>
 

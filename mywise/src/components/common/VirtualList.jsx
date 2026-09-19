@@ -14,7 +14,7 @@ export function VirtualList({
   items,
   children: renderItem,
   height = 500,
-  itemSize,
+  itemSize: _itemSize,
   overscan = 8,
   sx = {},
 }) {

@@ -6,7 +6,7 @@ import {
 } from '@mui/material'
 import {
   TrackChangesRounded, TaskAltRounded, ExpandMoreRounded,
-  ExpandLessRounded, CalendarTodayRounded, PriorityHighRounded,
+  ExpandLessRounded, CalendarTodayRounded,
   FlagRounded, EventRounded, AutoAwesomeRounded,
 } from '@mui/icons-material'
 import { tokens } from '@/theme'

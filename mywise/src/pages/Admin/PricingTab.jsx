@@ -25,7 +25,7 @@ const C = {
   get cell()   { return { fontSize: '0.8rem', color: tokens.text.secondary, borderColor: tokens.border.default, fontVariantNumeric: 'tabular-nums' } },
   get head()   { return { fontSize: '0.72rem', color: tokens.text.muted, borderColor: tokens.border.default } },
 }
-import { toast } from '@/components/common/WiseToaster'
+import { toast } from '@/lib/toast'
 import { microsToDollars, dollarsToMicros, formatMicros } from '@/lib/plans'
 import MarginCalculator from './MarginCalculator'
 

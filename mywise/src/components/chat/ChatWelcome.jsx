@@ -71,7 +71,7 @@ export default function ChatWelcome({ onPrompt }) {
           Good to see you, {name}
         </Typography>
         <Typography sx={{ fontSize: '0.95rem', color: tokens.text.secondary, maxWidth: 460, mx: 'auto', lineHeight: 1.6 }}>
-          I'm WISE — your personal AI. I know your tasks, goals, and schedule.
+          I&apos;m WISE — your personal AI. I know your tasks, goals, and schedule.
           Ask me anything or tell me what to do.
         </Typography>
       </Box>

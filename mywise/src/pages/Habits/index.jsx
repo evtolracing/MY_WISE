@@ -5,15 +5,14 @@ import {
 } from '@mui/material'
 import {
   AddRounded, LocalFireDepartmentRounded, CheckRounded,
-  CloseRounded, EditRounded, DeleteRounded, EmojiEventsRounded,
+  EditRounded, DeleteRounded, EmojiEventsRounded,
 } from '@mui/icons-material'
-import { motion, AnimatePresence } from 'framer-motion'
+import { AnimatePresence } from 'framer-motion'
 import { format, subDays, eachDayOfInterval } from 'date-fns'
 import { tokens } from '@/theme'
 import { useHabits } from '@/hooks/useHabits'
 import { SpringProgress, SpringCounter, SpringCard } from '@/components/common/SpringAnimations'
 import { WiseDrawer } from '@/components/common/WiseDrawer'
-import AnimatedList from '@/components/common/AnimatedList'
 import { useStaggerAnimation } from '@/lib/gsap'
 
 const HABIT_COLORS = [
@@ -26,7 +25,7 @@ const FREQ_OPTS   = [
 ]
 
 // ─── Mini streak heatmap (last 21 days) ──────────────────────────────────────
-function MiniHeatmap({ habitId, color, logs = [] }) {
+function MiniHeatmap({ habitId: _habitId, color, logs = [] }) {
   const days = eachDayOfInterval({ start: subDays(new Date(), 20), end: new Date() })
   const logSet = new Set(logs.map((l) => l.logged_date))
   return (
@@ -51,7 +50,6 @@ function MiniHeatmap({ habitId, color, logs = [] }) {
 // ─── Habit card ──────────────────────────────────────────────────────────────
 function HabitCard({ habit, onToggle, onEdit, onDelete }) {
   const color = habit.color ?? tokens.gold[400]
-  const logs  = habit.habit_logs ?? []
 
   return (
     <SpringCard>
@@ -287,7 +285,7 @@ export default function HabitsPage() {
           <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', mb: 1.5 }}>
             <Box>
               <Typography sx={{ fontSize: '0.75rem', fontWeight: 600, color: tokens.text.muted, textTransform: 'uppercase', letterSpacing: '0.06em', mb: 0.25 }}>
-                Today's Progress
+                Today&apos;s Progress
               </Typography>
               <Typography sx={{ fontSize: '1.8rem', fontWeight: 700, color: tokens.text.primary, lineHeight: 1 }}>
                 <SpringCounter value={doneToday} /> <Box component="span" sx={{ fontSize: '1rem', color: tokens.text.muted, fontWeight: 400 }}>/ {totalToday}</Box>

@@ -1,6 +1,6 @@
 import { useEffect } from 'react'
 import { useSpring, animated, config } from '@react-spring/web'
-import { Box, Typography, alpha } from '@mui/material'
+import { Box } from '@mui/material'
 import { tokens } from '@/theme'
 
 // ─── Animated number counter ─────────────────────────────────────────────────
@@ -9,7 +9,7 @@ export function SpringCounter({ value, prefix = '', suffix = '', decimals = 0, s
 
   useEffect(() => {
     api.start({ val: value, config: config.slow })
-  }, [value])
+  }, [value, api])
 
   return (
     <animated.span style={{ display: 'inline-block', ...sx }}>

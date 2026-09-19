@@ -1,13 +1,13 @@
 import { useState } from 'react'
 import {
   Box, Typography, Chip, alpha, IconButton,
-  LinearProgress, Button, TextField, CircularProgress,
+  Button, TextField, CircularProgress,
 } from '@mui/material'
 import {
   CheckCircleOutlineRounded, RadioButtonUncheckedRounded,
   EditRounded, DeleteRounded, AutoAwesomeRounded,
   AddRounded, CalendarTodayRounded, ExpandMoreRounded,
-  ExpandLessRounded, TrackChangesRounded,
+  ExpandLessRounded,
 } from '@mui/icons-material'
 import { motion, AnimatePresence } from 'framer-motion'
 import { format, differenceInDays } from 'date-fns'

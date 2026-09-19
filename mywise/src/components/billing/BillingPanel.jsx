@@ -12,7 +12,7 @@ import {
   AutoAwesomeRounded, OpenInNewRounded, WarningAmberRounded,
 } from '@mui/icons-material'
 import { tokens } from '@/theme'
-import { toast } from '@/components/common/WiseToaster'
+import { toast } from '@/lib/toast'
 import { useEntitlement, useSubscription, useCheckout, useCredits } from '@/hooks/useBilling'
 import { UsageMeter, PlanBadge } from '@/components/common/UpgradeGate'
 import CreditsPanel from '@/components/billing/CreditsPanel'
@@ -26,7 +26,7 @@ function formatDate(value) {
 }
 
 export default function BillingPanel() {
-  const { plan, isPro, isUnlimited, isMetered, isForeverPass, isPastDue, isLoading } = useEntitlement()
+  const { plan, isPro, isMetered, isForeverPass, isPastDue, isLoading } = useEntitlement()
   const { subscription } = useSubscription()
   const { refresh: refreshCredits } = useCredits()
   const {

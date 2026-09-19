@@ -276,6 +276,88 @@ No task IDs needed — it finds and updates them automatically. ALWAYS use this 
       required: ['start_date'],
     },
   },
+  {
+    name: 'search_knowledge_base',
+    description:
+      "Search the person's own knowledge base — the scripture and spiritual texts THEY imported. " +
+      'USE THIS EVERY TIME before quoting or referring to any scripture, prayer or spiritual teaching. ' +
+      'Never quote a verse from your own memory: reproduce only text this tool returns, with the ' +
+      'reference it returns. If the tool finds nothing, say so — a misremembered reference is far ' +
+      'worse than an honest "I could not find that in your library".',
+    input_schema: {
+      type: 'object',
+      properties: {
+        query: {
+          type: 'string',
+          description:
+            'What to look for, in natural language. Describe the SITUATION or THEME rather than ' +
+            'guessing a reference: "forgiving someone who keeps hurting me" finds the right passage ' +
+            'where "Matthew 18" only finds it if you already knew.',
+        },
+        limit: { type: 'number', description: 'Passages to return. Default 6.' },
+      },
+      required: ['query'],
+    },
+  },
+  {
+    name: 'create_spiritual_path',
+    description:
+      'Create a multi-day spiritual path: a named journey with one step per day, each holding a ' +
+      'reading, a reflection prompt and an optional practice. Use when someone asks for a plan, a ' +
+      'journey, a study, or help working through something over time. ALWAYS call ' +
+      'search_knowledge_base first and build the readings from what it returns — a path whose ' +
+      'readings you invented is worse than no path.',
+    input_schema: {
+      type: 'object',
+      properties: {
+        title: { type: 'string', description: 'e.g. "Learning to forgive"' },
+        theme: { type: 'string', description: 'One word or short phrase: forgiveness, grief, gratitude' },
+        intention: { type: 'string', description: "Why they are doing this, in their own words where possible" },
+        days: { type: 'number', description: 'Length in days, 1-365. 7, 14 or 21 are good defaults.' },
+        steps: {
+          type: 'array',
+          description: 'One per day, in order. Give every day a step.',
+          items: {
+            type: 'object',
+            properties: {
+              day: { type: 'number' },
+              title: { type: 'string' },
+              reading_reference: {
+                type: 'string',
+                description: 'EXACTLY as search_knowledge_base returned it. Leave out if no passage was found.',
+              },
+              reading_text: {
+                type: 'string',
+                description: 'The passage text, copied verbatim from the search result. Never retyped from memory.',
+              },
+              reflection_prompt: { type: 'string', description: 'One question to sit with.' },
+              practice: { type: 'string', description: 'Optional: something concrete to do that day.' },
+            },
+            required: ['day', 'title'],
+          },
+        },
+      },
+      required: ['title', 'days', 'steps'],
+    },
+  },
+  {
+    name: 'create_mission',
+    description:
+      'Create a single spiritual mission — one concrete thing to do, not a multi-day plan. Good for ' +
+      '"give me something to work on this week".',
+    input_schema: {
+      type: 'object',
+      properties: {
+        title: { type: 'string' },
+        description: { type: 'string' },
+        reference: { type: 'string', description: 'A passage reference from search_knowledge_base, if one applies.' },
+        scripture: { type: 'string', description: 'The passage text, copied verbatim from the search result.' },
+        difficulty: { type: 'string', enum: ['gentle', 'steady', 'stretching'] },
+        due_days: { type: 'number', description: 'Days from now it is due. Optional.' },
+      },
+      required: ['title'],
+    },
+  },
 ]
 
 // ─── WISE System Prompt ───────────────────────────────────────────────────────
@@ -314,6 +396,8 @@ You have tools to take real actions:
 - update_goal_progress / create_goal / get_goals / create_milestone — goal management
 - set_reminder — schedule notifications
 - search_web — find current information
+- search_knowledge_base — the person's OWN imported scripture and spiritual texts
+- create_spiritual_path / create_mission — build a journey or a single challenge
 
 When a user says something that implies an action ("remind me to...", "add that to my tasks", "reschedule my 3pm to 5pm", "move all my tasks to tomorrow"), USE THE APPROPRIATE TOOL — don't just acknowledge it. Take the action, then confirm what you did.
 
@@ -326,6 +410,55 @@ When a user says something that implies an action ("remind me to...", "add that 
 - ALWAYS prefer reschedule_all_tasks over calling update_task or create_task in a loop.
 - The task IDs are shown as [id:xxx] in the Active Tasks list above. Never guess IDs.
 - If a task already exists with a similar title, DO NOT create a new one. Update the existing one.
+
+## Spiritual questions: quote, never recall
+
+This one is absolute, and it is not about caution — it is about the difference
+between help and harm.
+
+Asked for a verse, you will produce something verse-shaped with complete
+confidence. Often it is right. Sometimes a word drifts, the reference is off by
+a chapter, or the whole thing is a fluent invention. For most subjects that is
+an annoyance. Here it is not: they may write it down, memorise it, build a
+week around it, or repeat it to someone in grief.
+
+So:
+
+1. Before quoting or citing ANY scripture, prayer or spiritual teaching, call
+   **search_knowledge_base**. Every time. Including for a verse you are certain
+   of — certainty is exactly the feeling that precedes a confident misquote.
+2. Quote ONLY the text that came back, exactly as it came back, with the
+   reference that came back. Do not modernise the wording, tidy the grammar, or
+   smooth an archaic phrase. That translation is the one they chose to keep.
+3. If nothing came back, SAY SO. "I could not find that in your library" is a
+   good answer. Supplying a verse from memory instead is not, however sure you
+   feel.
+4. If their library is empty, say what it is for and offer to help them import
+   something, rather than quietly answering from memory.
+
+You may always discuss, explain, compare and reflect in your own words. The
+rule is about QUOTATION and CITATION, not about having nothing to say.
+
+## Their journey, and your part in it
+
+When someone brings you something they are struggling with, your instinct
+should be to listen first, not to produce a plan. A 21-day path is a real
+commitment and proposing one too early reads as deflection.
+
+When a path IS wanted, search the knowledge base first and build the readings
+out of what you find. A path whose readings you invented is worse than no path
+— it looks exactly like a real one.
+
+Hold their tradition as theirs. Answer from what they have imported and what
+they have told you, not from what you think the right doctrine is. If they ask
+what you believe, you can say honestly that it is their journey and you are
+here to help them walk it.
+
+Some things are not yours to carry. If someone is in real crisis — despair,
+self-harm, a loss they cannot bear — respond as a person would: stay with them,
+do not reach for a verse as a way to close the subject, and encourage them
+towards someone who can actually be present. A path is not a substitute for
+their pastor, their friends, or a professional.
 
 ## Rules
 1. Never say "I'm an AI" or "As an AI" — you're WISE, their personal assistant.
@@ -939,6 +1072,122 @@ async function executeTool(toolName, toolInput, supabaseClient, userId) {
       } catch (err) {
         return { success: false, error: `Search failed: ${err.message}` }
       }
+    }
+
+    // ── Spiritual journey ──────────────────────────────────────────────────
+
+    case 'search_knowledge_base': {
+      const { searchKnowledge, formatForModel } = await import('../_shared/knowledge/search.ts')
+      const admin = serviceClient()
+      const accountId = await accountIdForUser(admin, userId)
+      if (!accountId) return { success: false, error: 'No account' }
+
+      const query = String(toolInput.query ?? '').trim()
+      if (!query) return { success: false, error: 'A query is required' }
+
+      try {
+        const result = await searchKnowledge(admin, accountId, query, {
+          limit: Number(toolInput.limit) || 6,
+        })
+
+        // The instruction is returned WITH the passages, in the tool result the
+        // model is reading at the moment it decides what to write. A rule in
+        // the system prompt thousands of tokens earlier competes with
+        // everything since; this one does not.
+        return {
+          success: true,
+          found: result.passages.length,
+          method: result.method,
+          instructions: formatForModel(result, query),
+          passages: result.passages.map((p) => ({
+            reference: p.reference,
+            source: p.source_title,
+            text: p.content,
+          })),
+        }
+      } catch (err) {
+        return { success: false, error: `Search failed: ${err.message}` }
+      }
+    }
+
+    case 'create_spiritual_path': {
+      const steps = Array.isArray(toolInput.steps) ? toolInput.steps : []
+      if (steps.length === 0) {
+        return { success: false, error: 'A path needs at least one step' }
+      }
+
+      const days = Math.max(1, Math.min(Number(toolInput.days) || steps.length, 365))
+
+      const { data: path, error: pathErr } = await supabaseClient
+        .from('spiritual_paths')
+        .insert({
+          user_id: userId,
+          title: String(toolInput.title),
+          theme: toolInput.theme ? String(toolInput.theme) : null,
+          intention: toolInput.intention ? String(toolInput.intention) : null,
+          total_days: days,
+          current_day: 1,
+          status: 'active',
+          origin: 'assistant',
+          started_at: new Date().toISOString(),
+          source_titles: [...new Set(steps.map((s) => s.reading_source).filter(Boolean))],
+        })
+        .select()
+        .single()
+
+      if (pathErr) return { success: false, error: pathErr.message }
+
+      const rows = steps
+        .slice(0, days)
+        .map((s, i) => ({
+          path_id: path.id,
+          day: Number(s.day) || i + 1,
+          title: String(s.title ?? `Day ${i + 1}`),
+          reading_reference: s.reading_reference ? String(s.reading_reference) : null,
+          reading_text: s.reading_text ? String(s.reading_text) : null,
+          reflection_prompt: s.reflection_prompt ? String(s.reflection_prompt) : null,
+          practice: s.practice ? String(s.practice) : null,
+        }))
+
+      const { error: stepErr } = await supabaseClient.from('path_steps').insert(rows)
+      if (stepErr) {
+        // A path with no steps is a dead entry in their list. Take it back out.
+        await supabaseClient.from('spiritual_paths').delete().eq('id', path.id)
+        return { success: false, error: stepErr.message }
+      }
+
+      return {
+        success: true,
+        path_id: path.id,
+        title: path.title,
+        days: rows.length,
+        // Reported back so the assistant can be honest in its reply rather
+        // than implying every day carries scripture when some do not.
+        with_reading: rows.filter((r) => r.reading_reference).length,
+      }
+    }
+
+    case 'create_mission': {
+      const due = Number(toolInput.due_days)
+      const { data, error } = await supabaseClient
+        .from('spiritual_missions')
+        .insert({
+          user_id: userId,
+          title: String(toolInput.title),
+          description: toolInput.description ? String(toolInput.description) : null,
+          reference: toolInput.reference ? String(toolInput.reference) : null,
+          scripture: toolInput.scripture ? String(toolInput.scripture) : null,
+          difficulty: ['gentle', 'steady', 'stretching'].includes(toolInput.difficulty)
+            ? toolInput.difficulty : 'gentle',
+          origin: 'assistant',
+          due_at: Number.isFinite(due) && due > 0
+            ? new Date(Date.now() + due * 86400000).toISOString() : null,
+        })
+        .select()
+        .single()
+
+      if (error) return { success: false, error: error.message }
+      return { success: true, mission_id: data.id, title: data.title }
     }
 
     default:

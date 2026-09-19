@@ -20,7 +20,7 @@ import {
 } from '@mui/icons-material'
 import { invokeFunction } from '@/lib/functions'
 import { tokens } from '@/theme'
-import { toast } from '@/components/common/WiseToaster'
+import { toast } from '@/lib/toast'
 import { formatMicros } from '@/lib/plans'
 import { pct, usd } from '@/lib/margin'
 import {

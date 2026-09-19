@@ -15,6 +15,7 @@ import {
   useMemory, CATEGORIES, CATEGORY_META, TERM_META, inferTerm,
 } from '@/hooks/useMemory'
 import { useStaggerAnimation } from '@/lib/gsap'
+import KnowledgeBase from '@/components/memory/KnowledgeBase'
 
 function ExpiryBadge({ expiresAt }) {
   if (!expiresAt) return null
@@ -273,6 +274,14 @@ export default function MemoryPage() {
           </Grid>
         </Grid>
       )}
+
+      {/* ── Knowledge Base ──────────────────────────────────────────────
+          Placed above the explainer rather than below it: what WISE is
+          allowed to quote is a larger idea than what it remembers about you,
+          and burying it under a footer would hide the feature. */}
+      <Box sx={{ mt: 5, pt: 4, borderTop: `1px solid ${tokens.border.default}` }}>
+        <KnowledgeBase />
+      </Box>
 
       {/* How it works */}
       <Box sx={{ mt: 5, p: 2.5, borderRadius: '12px', bgcolor: tokens.bg.surface, border: `1px solid ${tokens.border.subtle}` }}>

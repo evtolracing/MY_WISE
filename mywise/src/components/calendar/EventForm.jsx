@@ -4,8 +4,8 @@ import {
   CircularProgress, Switch, FormControlLabel,
 } from '@mui/material'
 import {
-  CalendarTodayRounded, LocationOnRounded,
-  VideocamRounded, PaletteRounded,
+  LocationOnRounded,
+  VideocamRounded,
 } from '@mui/icons-material'
 import { format, addHours, parseISO } from 'date-fns'
 import { tokens } from '@/theme'

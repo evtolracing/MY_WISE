@@ -13,7 +13,7 @@ import {
   LightModeRounded, DarkModeRounded, SettingsBrightnessRounded,
 } from '@mui/icons-material'
 import { tokens } from '@/theme'
-import { useAppTheme } from '@/App'
+import { useAppTheme } from '@/theme/ThemeModeContext'
 
 // Settings keeps all three. 'System' belongs to an explicit choice, not to a
 // one-press toggle.

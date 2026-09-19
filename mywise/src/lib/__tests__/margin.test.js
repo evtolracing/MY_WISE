@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest'
 import {
-  MICROS, DEFAULT_STRIPE,
+  MICROS,
   marginFromMarkup, markupForMargin, costForBilled, billedForCost,
   stripeFeeMicros, packEconomics, subscriptionEconomics,
   breakevenPriceMicros, blendedMonthly, pct, usd,

@@ -1,8 +1,8 @@
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { supabase } from '@/lib/supabase'
 import { useAuthStore } from '@/store/auth'
-import { toast } from '@/components/common/WiseToaster'
-import { startOfMonth, endOfMonth, startOfWeek, endOfWeek, addMonths, subMonths, format as fmtDate } from 'date-fns'
+import { toast } from '@/lib/toast'
+import { startOfMonth, endOfMonth, startOfWeek, endOfWeek, addMonths, format as fmtDate } from 'date-fns'
 
 export const eventKeys = {
   all:    ['events'],
@@ -127,7 +127,7 @@ function goalToCalItem(g) {
 
 // ─── useEvents ────────────────────────────────────────────────────────────────
 export function useEvents(viewDate = new Date(), viewMode = 'month') {
-  const { user, session } = useAuthStore()
+  const { user } = useAuthStore()
   const qc = useQueryClient()
 
   // Compute range based on view
@@ -137,10 +137,6 @@ export function useEvents(viewDate = new Date(), viewMode = 'month') {
   const rangeEnd = viewMode === 'week'
     ? endOfWeek(viewDate, { weekStartsOn: 1 })
     : endOfMonth(addMonths(viewDate, 0))
-
-  // Prefetch adjacent months
-  const prevStart = startOfMonth(subMonths(viewDate, 1))
-  const nextEnd   = endOfMonth(addMonths(viewDate, 1))
 
   const query = useQuery({
     queryKey: eventKeys.range(rangeStart.toISOString(), rangeEnd.toISOString()),

@@ -1,6 +1,5 @@
-import { forwardRef } from 'react'
 import { Drawer } from 'vaul'
-import { Box, Typography, IconButton, alpha } from '@mui/material'
+import { Box, Typography, IconButton } from '@mui/material'
 import { CloseRounded } from '@mui/icons-material'
 import { tokens } from '@/theme'
 

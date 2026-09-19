@@ -2,7 +2,6 @@ import { useRef, useMemo } from 'react'
 import { Canvas, useFrame, useThree } from '@react-three/fiber'
 import { Points, PointMaterial } from '@react-three/drei'
 import * as THREE from 'three'
-import { useSpring } from '@react-spring/web'
 import { tokens } from '@/theme'
 
 // ─── Particle field that breathes and responds to cursor ──────────────────────

@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { supabase } from '@/lib/supabase'
 import { useAuthStore } from '@/store/auth'
 import { useQueryClient } from '@tanstack/react-query'
-import { toast } from '@/components/common/WiseToaster'
+import { toast } from '@/lib/toast'
 import { goalKeys } from '@/hooks/useGoals'
 import { taskKeys } from '@/hooks/useTasks'
 

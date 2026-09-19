@@ -2,11 +2,11 @@ import { useState, useEffect } from 'react'
 import {
   Dialog, DialogTitle, DialogContent, DialogActions,
   Box, Typography, Button, Chip, alpha, Checkbox,
-  Divider, CircularProgress, Collapse,
+  Divider, Collapse,
 } from '@mui/material'
 import {
   TrackChangesRounded, TaskAltRounded, ExpandMoreRounded,
-  ExpandLessRounded, CalendarTodayRounded, PriorityHighRounded,
+  ExpandLessRounded, CalendarTodayRounded,
   WarningAmberRounded,
 } from '@mui/icons-material'
 import { tokens } from '@/theme'

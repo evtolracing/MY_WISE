@@ -1,14 +1,12 @@
-import { useState, useEffect, useRef } from 'react'
-import { Box, Typography, alpha, IconButton, Collapse, Chip, Tooltip } from '@mui/material'
+import { useState, useEffect } from 'react'
+import { Box, Typography, alpha, IconButton, Chip, Tooltip } from '@mui/material'
 import {
   CloseRounded, ExpandLessRounded, ExpandMoreRounded,
-  SmartToyRounded, CheckCircleRounded, ErrorRounded,
-  ScheduleRounded,
 } from '@mui/icons-material'
 import { motion, AnimatePresence } from 'framer-motion'
 import { formatDistanceToNow } from 'date-fns'
 import { tokens } from '@/theme'
-import { useAgents, useAgentRuns } from '@/hooks/useAgents'
+import { useAgents } from '@/hooks/useAgents'
 import { AgentPulse } from '@/components/common/SpringAnimations'
 
 // ─── Floating Agent Tracker ──────────────────────────────────────────────────
@@ -77,7 +75,7 @@ function AgentRow({ agent }) {
 
 export default function FloatingAgentTracker() {
   const [open, setOpen] = useState(false)
-  const [dismissed, setDismissed] = useState(false)
+  const [dismissed] = useState(false)
   const [breathe, setBreathe] = useState(true)
   const { agents = [] } = useAgents()
 

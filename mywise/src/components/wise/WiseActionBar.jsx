@@ -3,7 +3,7 @@ import {
   Box, InputBase, IconButton, CircularProgress, alpha, Tooltip,
 } from '@mui/material'
 import { AutoAwesomeRounded, SendRounded } from '@mui/icons-material'
-import { AnimatePresence, motion } from 'framer-motion'
+import { AnimatePresence } from 'framer-motion'
 import { tokens } from '@/theme'
 import { useWiseActions } from '@/hooks/useWiseActions'
 import ActionReviewModal from './ActionReviewModal'

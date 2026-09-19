@@ -1,7 +1,7 @@
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { supabase } from '@/lib/supabase'
 import { useAuthStore } from '@/store/auth'
-import { toast } from '@/components/common/WiseToaster'
+import { toast } from '@/lib/toast'
 
 export const journalKeys = {
   all:    ['journal'],
@@ -113,7 +113,9 @@ export function useJournal(search = '') {
           try {
             const ev = JSON.parse(line.slice(6))
             if (ev.type === 'text') text += ev.delta
-          } catch {}
+          } catch {
+            // A keep-alive or partial SSE chunk; nothing to parse yet.
+          }
         }
       }
       return text.replace(/^["']|["']$/g, '').trim()

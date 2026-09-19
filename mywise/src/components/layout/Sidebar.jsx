@@ -1,6 +1,6 @@
 import { useLocation, useNavigate } from 'react-router-dom'
 import {
-  Box, List, ListItem, ListItemButton, ListItemIcon,
+  Box, List, ListItemButton, ListItemIcon,
   ListItemText, Typography, Divider, Avatar, Tooltip,
   IconButton, Badge, alpha,
 } from '@mui/material'
@@ -8,7 +8,8 @@ import {
   DashboardRounded, ChatRounded, TaskAltRounded,
   TrackChangesRounded, CalendarMonthRounded, SmartToyRounded,
   AutoStoriesRounded, FitnessCenterRounded, BarChartRounded,
-  PowerRounded, SettingsRounded, NotificationsRounded,
+  SelfImprovementRounded,
+  PowerRounded, SettingsRounded,
   ChevronLeftRounded, ChevronRightRounded, LightbulbRounded,
   PsychologyRounded, ShieldRounded,
 } from '@mui/icons-material'
@@ -47,6 +48,9 @@ const NAV_ITEMS = [
     items: [
       { label: 'Journal', icon: AutoStoriesRounded, path: '/journal', key: 'journal' },
       { label: 'Habits', icon: FitnessCenterRounded, path: '/habits', key: 'habits' },
+      // Sits with Journal and Habits rather than under Intelligence: this is
+      // something the person does, not something the system does for them.
+      { label: 'Spiritual Journey', icon: SelfImprovementRounded, path: '/journey', key: 'journey' },
     ],
   },
   {
@@ -67,8 +71,8 @@ const SIDEBAR_COLLAPSED_WIDTH = 64
 export default function Sidebar() {
   const location = useLocation()
   const navigate = useNavigate()
-  const { user, profile, signOut } = useAuthStore()
-  const { sidebarCollapsed, collapseSidebar, toggleNotifications } = useUIStore()
+  const { user, profile } = useAuthStore()
+  const { sidebarCollapsed, collapseSidebar } = useUIStore()
   const { isAdmin } = useIsAdmin()
 
   const collapsed = sidebarCollapsed

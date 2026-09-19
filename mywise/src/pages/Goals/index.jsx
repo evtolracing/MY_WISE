@@ -1,22 +1,19 @@
 import { useState } from 'react'
 import {
-  Box, Typography, Button, Grid, Chip, alpha,
+  Box, Typography, Button, Grid, alpha,
   ToggleButton, ToggleButtonGroup, Skeleton, TextField,
   InputAdornment,
 } from '@mui/material'
 import {
   AddRounded, TrackChangesRounded, SearchRounded,
-  AutoAwesomeRounded,
 } from '@mui/icons-material'
 import { tokens } from '@/theme'
 import { useGoals } from '@/hooks/useGoals'
 import GoalCard from '@/components/goals/GoalCard'
 import GoalForm from '@/components/goals/GoalForm'
 import { WiseDrawer } from '@/components/common/WiseDrawer'
-import AnimatedList from '@/components/common/AnimatedList'
 import { SpringCounter, SpringProgress } from '@/components/common/SpringAnimations'
 import { useStaggerAnimation } from '@/lib/gsap'
-import { toast } from '@/components/common/WiseToaster'
 import DocumentUploadButton from '@/components/documents/DocumentUploadButton'
 
 const AREA_COLORS = {

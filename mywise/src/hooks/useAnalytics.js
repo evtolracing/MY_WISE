@@ -18,7 +18,6 @@ export const analyticsKeys = {
 async function fetchWeeklyStats() {
   const weekStart = format(startOfWeek(new Date(), { weekStartsOn: 1 }), 'yyyy-MM-dd')
   const weekEnd   = format(endOfWeek(new Date(), { weekStartsOn: 1 }), 'yyyy-MM-dd')
-  const todayStr  = format(new Date(), 'yyyy-MM-dd')
 
   const [tasksRes, habitsRes, habitLogsRes, goalsRes] = await Promise.all([
     // Tasks completed this week
