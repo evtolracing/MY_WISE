@@ -39,3 +39,5 @@ supabase/.temp/
 
 # Vercel
 .vercel/
+
+.execution-*.txt
