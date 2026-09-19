@@ -3,8 +3,9 @@ import { ThemeProvider, CssBaseline } from '@mui/material'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { ReactQueryDevtools } from '@tanstack/react-query-devtools'
 import { Provider as JotaiProvider } from 'jotai'
-import { useEffect, Suspense, lazy, Component } from 'react'
-import { theme } from '@/theme'
+import { useEffect, useMemo, Suspense, lazy, Component, createContext, useContext } from 'react'
+import { buildTheme } from '@/theme'
+import { useThemeMode } from '@/theme/useThemeMode'
 import { router } from '@/router'
 import { useAuthStore } from '@/store/auth'
 import { supabase } from '@/lib/supabase'
@@ -69,11 +70,26 @@ function AuthProvider({ children }) {
   return children
 }
 
+/** Lets any component read or change the theme preference. */
+export const ThemeModeContext = createContext(null)
+export const useAppTheme = () => useContext(ThemeModeContext)
+
 export default function App() {
+  const mode = useThemeMode()
+
+  // buildTheme() rewrites the shared `tokens` object as a side effect, so it
+  // must run during render, before children read tokens. The `key` on
+  // ThemeProvider then remounts the tree, guaranteeing every component
+  // re-reads the new palette — the ~500 direct `tokens.x` call sites do not
+  // subscribe to anything, so a plain context change would leave stale colours
+  // behind on any component that happened not to re-render.
+  const muiTheme = useMemo(() => buildTheme(mode.resolved), [mode.resolved])
+
   return (
     <JotaiProvider>
       <QueryClientProvider client={queryClient}>
-        <ThemeProvider theme={theme}>
+        <ThemeModeContext.Provider value={mode}>
+        <ThemeProvider key={mode.resolved} theme={muiTheme}>
           <CssBaseline />
           <AuthProvider>
             <Suspense fallback={null}>
@@ -83,6 +99,7 @@ export default function App() {
             <WiseToaster />
           </AuthProvider>
         </ThemeProvider>
+        </ThemeModeContext.Provider>
         {import.meta.env.DEV && <ReactQueryDevtools initialIsOpen={false} />}
       </QueryClientProvider>
     </JotaiProvider>

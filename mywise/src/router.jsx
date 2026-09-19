@@ -14,6 +14,7 @@ import AnalyticsPage from '@/pages/Analytics'
 import IntegrationsPage from '@/pages/Integrations'
 import SettingsPage from '@/pages/Settings'
 import MemoryPage from '@/pages/Memory'
+import AdminPage from '@/pages/Admin'
 import ProtectedRoute from '@/components/common/ProtectedRoute'
 
 export const router = createBrowserRouter([
@@ -44,6 +45,9 @@ export const router = createBrowserRouter([
       { path: 'integrations', element: <IntegrationsPage /> },
       { path: 'settings', element: <SettingsPage /> },
       { path: 'memory', element: <MemoryPage /> },
+      // Rendering is gated by useIsAdmin(); the admin edge function re-checks
+      // is_admin() server-side on every action.
+      { path: 'admin', element: <AdminPage /> },
       { path: '*', element: <Navigate to="/" replace /> },
     ],
   },

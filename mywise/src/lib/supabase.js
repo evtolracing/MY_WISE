@@ -45,7 +45,19 @@ export const auth = {
     supabase.auth.signInWithPassword({ email, password }),
 
   signUp: (email, password) =>
-    supabase.auth.signUp({ email, password }),
+    supabase.auth.signUp({
+      email,
+      password,
+      options: { emailRedirectTo: `${window.location.origin}/auth/callback` },
+    }),
+
+  resetPassword: (email) =>
+    supabase.auth.resetPasswordForEmail(email, {
+      redirectTo: `${window.location.origin}/auth/callback?mode=recovery`,
+    }),
+
+  updatePassword: (password) =>
+    supabase.auth.updateUser({ password }),
 
   signOut: () => supabase.auth.signOut(),
 

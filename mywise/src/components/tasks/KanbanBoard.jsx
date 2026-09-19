@@ -28,6 +28,7 @@ import {
   AddRounded, ScheduleRounded,
 } from '@mui/icons-material'
 import { tokens } from '@/theme'
+import TaskActionsMenu from '@/components/tasks/TaskActionsMenu'
 
 const COLUMNS = [
   { id: 'todo',        label: 'To Do',       color: tokens.text.muted },
@@ -44,26 +45,50 @@ const PRIORITY_DOT = {
 }
 
 // ─── Pure visual card (used in DragOverlay — must NOT call useSortable) ──────
-function TaskCardVisual({ task, overlay = false, style, nodeRef, handleProps }) {
+function TaskCardVisual({
+  task, overlay = false, style, nodeRef, handleProps,
+  onOpen, onEdit, onDelete,
+}) {
   return (
     <Box
       ref={nodeRef}
       style={style}
+      // The drag sensor has a 6px activation distance, so a plain click never
+      // starts a drag and can safely open the task.
+      onClick={overlay ? undefined : () => onOpen?.(task)}
       sx={{
         p: 1.75,
         borderRadius: '10px',
         background: overlay ? tokens.bg.overlay : tokens.bg.surface,
         border: `1px solid ${overlay ? tokens.border.default : tokens.border.subtle}`,
         boxShadow: overlay ? '0 12px 40px rgba(0,0,0,0.55)' : 'none',
-        cursor: overlay ? 'grabbing' : 'grab',
+        cursor: overlay ? 'grabbing' : 'pointer',
         transform: overlay ? 'rotate(1.5deg)' : undefined,
         mb: 1,
         '&:hover': { borderColor: tokens.border.default },
+        // Reveal the ⋮ on hover so the card stays quiet at rest, but keep it
+        // permanently visible on touch, where there is no hover to reveal it.
+        '& .task-card-menu': { opacity: 0 },
+        '&:hover .task-card-menu': { opacity: 1 },
+        '@media (hover: none)': { '& .task-card-menu': { opacity: 1 } },
         position: 'relative',
         touchAction: 'none',
       }}
       {...handleProps}
     >
+      {!overlay && (onEdit || onDelete) && (
+        <Box
+          className="task-card-menu"
+          sx={{ position: 'absolute', top: 4, right: 4, transition: 'opacity 0.15s', zIndex: 1 }}
+        >
+          <TaskActionsMenu
+            task={task}
+            onOpen={onOpen}
+            onEdit={onEdit}
+            onDelete={onDelete}
+          />
+        </Box>
+      )}
       <Box sx={{ display: 'flex', alignItems: 'flex-start', gap: 1 }}>
         {/* Drag handle indicator */}
         <Box
@@ -148,7 +173,7 @@ function TaskCardVisual({ task, overlay = false, style, nodeRef, handleProps }) 
 }
 
 // ─── Sortable task card (used inside columns) ───────────────────────────────
-function TaskCard({ task }) {
+function TaskCard({ task, onOpen, onEdit, onDelete }) {
   const {
     attributes,
     listeners,
@@ -170,12 +195,15 @@ function TaskCard({ task }) {
       nodeRef={setNodeRef}
       style={style}
       handleProps={{ ...attributes, ...listeners }}
+      onOpen={onOpen}
+      onEdit={onEdit}
+      onDelete={onDelete}
     />
   )
 }
 
 // ─── Droppable column ─────────────────────────────────────────────────────────
-function KanbanColumn({ column, tasks, onAddTask }) {
+function KanbanColumn({ column, tasks, onAddTask, onTaskOpen, onTaskEdit, onTaskDelete }) {
   const { setNodeRef, isOver } = useDroppable({ id: column.id })
 
   return (
@@ -242,7 +270,13 @@ function KanbanColumn({ column, tasks, onAddTask }) {
       <Box sx={{ flex: 1, overflow: 'auto', p: 1.5, minHeight: 80 }}>
         <SortableContext items={tasks.map((t) => t.id)} strategy={verticalListSortingStrategy}>
           {tasks.map((task) => (
-            <TaskCard key={task.id} task={task} />
+            <TaskCard
+              key={task.id}
+              task={task}
+              onOpen={onTaskOpen}
+              onEdit={onTaskEdit}
+              onDelete={onTaskDelete}
+            />
           ))}
         </SortableContext>
 
@@ -278,7 +312,10 @@ function kanbanCollision(args) {
   return closestCorners(args)
 }
 
-export default function KanbanBoard({ initialTasks = [], onTaskMove, onAddTask }) {
+export default function KanbanBoard({
+  initialTasks = [], onTaskMove, onAddTask,
+  onTaskOpen, onTaskEdit, onTaskDelete,
+}) {
   // Use external data directly — no internal copy.
   // Only maintain local overrides during an active drag to avoid flicker.
   const [dragOverrides, setDragOverrides] = useState(null) // Map<taskId, status> during drag
@@ -372,6 +409,9 @@ export default function KanbanBoard({ initialTasks = [], onTaskMove, onAddTask }
             column={col}
             tasks={getColumnTasks(col.id)}
             onAddTask={onAddTask}
+            onTaskOpen={onTaskOpen}
+            onTaskEdit={onTaskEdit}
+            onTaskDelete={onTaskDelete}
           />
         ))}
       </Box>

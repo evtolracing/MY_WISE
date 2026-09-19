@@ -2,32 +2,87 @@ import { useState } from 'react'
 import { Navigate } from 'react-router-dom'
 import {
   Box, Typography, TextField, Button, Divider,
-  InputAdornment, IconButton, Alert, alpha,
+  InputAdornment, IconButton, Alert, Link, alpha,
 } from '@mui/material'
 import {
   EmailRounded, LockRounded, VisibilityRounded,
   VisibilityOffRounded, LightbulbRounded, Google,
+  MarkEmailReadRounded,
 } from '@mui/icons-material'
 import { motion } from 'framer-motion'
 import { useAuthStore } from '@/store/auth'
 import { tokens } from '@/theme'
 
+// signin | signup | reset
+const MODES = {
+  signin: {
+    heading: 'Welcome back',
+    sub:     'Sign in to your intelligence hub',
+    cta:     'Sign In',
+    busy:    'Signing in…',
+  },
+  signup: {
+    heading: 'Create your account',
+    sub:     'Free to start. The AI is what Pro unlocks.',
+    cta:     'Create account',
+    busy:    'Creating account…',
+  },
+  reset: {
+    heading: 'Reset your password',
+    sub:     'We will email you a link to set a new one.',
+    cta:     'Send reset link',
+    busy:    'Sending…',
+  },
+}
+
 export default function LoginPage() {
-  const { user, signInWithGoogle, signInWithEmail } = useAuthStore()
-  const [email, setEmail] = useState('')
+  const {
+    user, signInWithGoogle, signInWithEmail, signUp, requestPasswordReset,
+  } = useAuthStore()
+
+  const [mode, setMode]         = useState('signin')
+  const [email, setEmail]       = useState('')
   const [password, setPassword] = useState('')
   const [showPass, setShowPass] = useState(false)
-  const [loading, setLoading] = useState(false)
-  const [error, setError] = useState(null)
+  const [loading, setLoading]   = useState(false)
+  const [error, setError]       = useState(null)
+  const [notice, setNotice]     = useState(null)
 
   if (user) return <Navigate to="/" replace />
 
-  const handleEmail = async (e) => {
+  const copy = MODES[mode]
+
+  const switchMode = (next) => {
+    setMode(next)
+    setError(null)
+    setNotice(null)
+  }
+
+  const handleSubmit = async (e) => {
     e.preventDefault()
     setError(null)
+    setNotice(null)
     setLoading(true)
+
     try {
-      await signInWithEmail(email, password)
+      if (mode === 'signin') {
+        await signInWithEmail(email, password)
+      } else if (mode === 'signup') {
+        const { needsConfirmation } = await signUp(email, password)
+        if (needsConfirmation) {
+          setNotice(
+            `Check ${email} for a confirmation link. Your account is ready once you click it.`,
+          )
+          setPassword('')
+        }
+      } else {
+        await requestPasswordReset(email)
+        // Deliberately the same message whether or not the address exists —
+        // telling a stranger which emails have accounts is an information leak.
+        setNotice(
+          `If an account exists for ${email}, a reset link is on its way.`,
+        )
+      }
     } catch (err) {
       setError(err.message)
     } finally {
@@ -59,6 +114,7 @@ export default function LoginPage() {
           radial-gradient(ellipse 50% 60% at 85% 80%, ${alpha(tokens.sage[400], 0.04)} 0%, transparent 60%)
         `,
         px: 2,
+        py: 6,
       }}
     >
       <motion.div
@@ -112,10 +168,10 @@ export default function LoginPage() {
             }}
           >
             <Typography variant="h3" sx={{ mb: 0.5 }}>
-              Welcome back
+              {copy.heading}
             </Typography>
             <Typography variant="body2" sx={{ mb: 3 }}>
-              Sign in to access your intelligence hub
+              {copy.sub}
             </Typography>
 
             {error && (
@@ -124,35 +180,48 @@ export default function LoginPage() {
               </Alert>
             )}
 
-            {/* Google Sign In */}
-            <Button
-              fullWidth
-              variant="outlined"
-              startIcon={<Google />}
-              onClick={handleGoogle}
-              disabled={loading}
-              sx={{
-                mb: 2.5,
-                py: 1.1,
-                fontSize: '0.875rem',
-                borderColor: tokens.border.default,
-                color: tokens.text.primary,
-                '&:hover': {
-                  borderColor: tokens.border.strong,
-                  background: tokens.border.subtle,
-                },
-              }}
-            >
-              Continue with Google
-            </Button>
+            {notice && (
+              <Alert
+                severity="success"
+                icon={<MarkEmailReadRounded sx={{ fontSize: 19 }} />}
+                sx={{ mb: 2, fontSize: '0.8rem' }}
+              >
+                {notice}
+              </Alert>
+            )}
 
-            <Box sx={{ display: 'flex', alignItems: 'center', gap: 2, mb: 2.5 }}>
-              <Divider sx={{ flex: 1 }} />
-              <Typography variant="caption">or</Typography>
-              <Divider sx={{ flex: 1 }} />
-            </Box>
+            {mode !== 'reset' && (
+              <>
+                <Button
+                  fullWidth
+                  variant="outlined"
+                  startIcon={<Google />}
+                  onClick={handleGoogle}
+                  disabled={loading}
+                  sx={{
+                    mb: 2.5,
+                    py: 1.1,
+                    fontSize: '0.875rem',
+                    borderColor: tokens.border.default,
+                    color: tokens.text.primary,
+                    '&:hover': {
+                      borderColor: tokens.border.strong,
+                      background: tokens.border.subtle,
+                    },
+                  }}
+                >
+                  Continue with Google
+                </Button>
 
-            <Box component="form" onSubmit={handleEmail}>
+                <Box sx={{ display: 'flex', alignItems: 'center', gap: 2, mb: 2.5 }}>
+                  <Divider sx={{ flex: 1 }} />
+                  <Typography variant="caption">or</Typography>
+                  <Divider sx={{ flex: 1 }} />
+                </Box>
+              </>
+            )}
+
+            <Box component="form" onSubmit={handleSubmit}>
               <TextField
                 label="Email"
                 type="email"
@@ -160,6 +229,7 @@ export default function LoginPage() {
                 onChange={(e) => setEmail(e.target.value)}
                 fullWidth
                 required
+                autoComplete="email"
                 sx={{ mb: 1.5 }}
                 InputProps={{
                   startAdornment: (
@@ -170,37 +240,43 @@ export default function LoginPage() {
                 }}
               />
 
-              <TextField
-                label="Password"
-                type={showPass ? 'text' : 'password'}
-                value={password}
-                onChange={(e) => setPassword(e.target.value)}
-                fullWidth
-                required
-                sx={{ mb: 2.5 }}
-                InputProps={{
-                  startAdornment: (
-                    <InputAdornment position="start">
-                      <LockRounded sx={{ fontSize: 18, color: tokens.text.muted }} />
-                    </InputAdornment>
-                  ),
-                  endAdornment: (
-                    <InputAdornment position="end">
-                      <IconButton
-                        size="small"
-                        onClick={() => setShowPass((s) => !s)}
-                        edge="end"
-                      >
-                        {showPass ? (
-                          <VisibilityOffRounded sx={{ fontSize: 16 }} />
-                        ) : (
-                          <VisibilityRounded sx={{ fontSize: 16 }} />
-                        )}
-                      </IconButton>
-                    </InputAdornment>
-                  ),
-                }}
-              />
+              {mode !== 'reset' && (
+                <TextField
+                  label="Password"
+                  type={showPass ? 'text' : 'password'}
+                  value={password}
+                  onChange={(e) => setPassword(e.target.value)}
+                  fullWidth
+                  required
+                  autoComplete={mode === 'signup' ? 'new-password' : 'current-password'}
+                  helperText={mode === 'signup' ? 'At least 8 characters.' : undefined}
+                  inputProps={mode === 'signup' ? { minLength: 8 } : undefined}
+                  sx={{ mb: 2.5 }}
+                  InputProps={{
+                    startAdornment: (
+                      <InputAdornment position="start">
+                        <LockRounded sx={{ fontSize: 18, color: tokens.text.muted }} />
+                      </InputAdornment>
+                    ),
+                    endAdornment: (
+                      <InputAdornment position="end">
+                        <IconButton
+                          size="small"
+                          onClick={() => setShowPass((s) => !s)}
+                          edge="end"
+                          aria-label={showPass ? 'Hide password' : 'Show password'}
+                        >
+                          {showPass ? (
+                            <VisibilityOffRounded sx={{ fontSize: 16 }} />
+                          ) : (
+                            <VisibilityRounded sx={{ fontSize: 16 }} />
+                          )}
+                        </IconButton>
+                      </InputAdornment>
+                    ),
+                  }}
+                />
+              )}
 
               <Button
                 type="submit"
@@ -209,16 +285,65 @@ export default function LoginPage() {
                 disabled={loading}
                 sx={{ py: 1.25, fontSize: '0.9rem' }}
               >
-                {loading ? 'Signing in…' : 'Sign In'}
+                {loading ? copy.busy : copy.cta}
               </Button>
             </Box>
 
-            <Typography
-              variant="caption"
-              sx={{ display: 'block', textAlign: 'center', mt: 2.5, color: tokens.text.muted }}
-            >
-              This is your private system. No account sharing.
-            </Typography>
+            {/* Mode switching */}
+            <Box sx={{ mt: 2.5, textAlign: 'center' }}>
+              {mode === 'signin' && (
+                <>
+                  <Typography variant="caption" sx={{ display: 'block', color: tokens.text.muted }}>
+                    New here?{' '}
+                    <Link component="button" type="button" onClick={() => switchMode('signup')}
+                      sx={{ fontSize: 'inherit', color: tokens.gold[400] }}>
+                      Create an account
+                    </Link>
+                  </Typography>
+                  <Typography variant="caption" sx={{ display: 'block', mt: 0.75, color: tokens.text.muted }}>
+                    <Link component="button" type="button" onClick={() => switchMode('reset')}
+                      sx={{ fontSize: 'inherit', color: tokens.text.muted }}>
+                      Forgot your password?
+                    </Link>
+                  </Typography>
+                </>
+              )}
+
+              {mode === 'signup' && (
+                <Typography variant="caption" sx={{ display: 'block', color: tokens.text.muted }}>
+                  Already have an account?{' '}
+                  <Link component="button" type="button" onClick={() => switchMode('signin')}
+                    sx={{ fontSize: 'inherit', color: tokens.gold[400] }}>
+                    Sign in
+                  </Link>
+                </Typography>
+              )}
+
+              {mode === 'reset' && (
+                <Typography variant="caption" sx={{ display: 'block', color: tokens.text.muted }}>
+                  <Link component="button" type="button" onClick={() => switchMode('signin')}
+                    sx={{ fontSize: 'inherit', color: tokens.gold[400] }}>
+                    Back to sign in
+                  </Link>
+                </Typography>
+              )}
+            </Box>
+
+            {mode === 'signup' && (
+              <Typography
+                variant="caption"
+                sx={{ display: 'block', textAlign: 'center', mt: 2, color: tokens.text.muted, lineHeight: 1.6 }}
+              >
+                By creating an account you agree to the{' '}
+                <Link href="/terms" target="_blank" rel="noopener" sx={{ color: tokens.text.secondary }}>
+                  Terms
+                </Link>{' '}
+                and{' '}
+                <Link href="/privacy" target="_blank" rel="noopener" sx={{ color: tokens.text.secondary }}>
+                  Privacy Policy
+                </Link>.
+              </Typography>
+            )}
           </Box>
         </Box>
       </motion.div>

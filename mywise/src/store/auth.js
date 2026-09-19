@@ -101,6 +101,41 @@ export const useAuthStore = create((set, get) => ({
     }
   },
 
+  /**
+   * Create an account. When email confirmation is on in Supabase Auth — and it
+   * should be, because forever passes are claimed by email address — signUp
+   * returns a user with no session. That is a success, not a failure: the
+   * caller shows "check your inbox".
+   */
+  signUp: async (email, password) => {
+    set({ loading: true })
+    try {
+      const { data, error } = await auth.signUp(email, password)
+      if (error) {
+        set({ loading: false })
+        throw error
+      }
+
+      const session = data.session
+      if (session?.user) {
+        set({ session, user: session.user, loading: false })
+        get().loadProfile(session.user.id)
+        return { data, needsConfirmation: false }
+      }
+
+      set({ loading: false })
+      return { data, needsConfirmation: true }
+    } catch (err) {
+      set({ loading: false })
+      throw err
+    }
+  },
+
+  requestPasswordReset: async (email) => {
+    const { error } = await auth.resetPassword(email)
+    if (error) throw error
+  },
+
   signOut: async () => {
     await auth.signOut()
     set({ user: null, session: null, profile: null })

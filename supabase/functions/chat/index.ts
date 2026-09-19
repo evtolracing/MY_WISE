@@ -1,7 +1,24 @@
 // supabase/functions/chat/index.ts
 // Deno edge function — runs server-side, Anthropic key never reaches browser
 
-import Anthropic from 'npm:@anthropic-ai/sdk@0.24.3'
+import {
+  modelChainForSurface, streamWithFallback, quarantineModel, noteModelOk,
+  ProviderError,
+} from '../_shared/providers/index.ts'
+import {
+  serviceClient,
+  accountIdForUser,
+  getEntitlement,
+  checkQuota,
+  recordUsage,
+  recordTokens,
+  modelFor,
+  quotaExceeded,
+  MAX_TOKENS_PER_TURN,
+  checkCredit,
+  chargeUsage,
+  outOfCredits,
+} from '../_shared/entitlements.ts'
 
 const corsHeaders = {
   'Access-Control-Allow-Origin': '*',
@@ -965,10 +982,68 @@ Deno.serve(async (req) => {
       })
     }
 
-    // Init Anthropic
-    const anthropic = new Anthropic({
-      apiKey: Deno.env.get('ANTHROPIC_API_KEY')!,
-    })
+    // ── Entitlement and quota ────────────────────────────────────────────────
+    // This runs BEFORE the first Anthropic call. Spending money and then
+    // discovering the account was over its limit is not a quota check.
+    const admin     = serviceClient()
+    const accountId = await accountIdForUser(admin, userId)
+
+    if (!accountId) {
+      // Every user gets an account at signup. No account means the signup
+      // trigger did not run — refuse rather than serve an unmetered request.
+      console.error('[chat] no account for user', userId)
+      return new Response(JSON.stringify({ error: 'no_account' }), {
+        status: 403,
+        headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+      })
+    }
+
+    const entitlement = await getEntitlement(admin, accountId)
+    const isMetered   = entitlement.limits?.metered === true
+
+    if (isMetered) {
+      // Metered plans are bounded by credit, not by a message count.
+      const credit = await checkCredit(admin, accountId)
+      if (!credit.allowed) {
+        return outOfCredits(credit, corsHeaders)
+      }
+    } else {
+      const quota = await checkQuota(
+        admin, accountId, 'chat_messages', 'chat_messages_per_month',
+      )
+      if (!quota.allowed) {
+        return quotaExceeded(quota, 'WISE messages', corsHeaders)
+      }
+    }
+    // What can answer this, in order of preference: the configured model, the
+    // plan's model, then whatever the registry still believes works. More than
+    // one because a single hardcoded model ID is exactly what broke here
+    // before — a retired ID kept being requested and every free-plan chat
+    // returned a 404 for three months.
+    //
+    // requireTools because chat without tools is an assistant that describes
+    // adding your task instead of adding it.
+    const planModel = modelFor(entitlement)
+    const chain     = await modelChainForSurface(admin, 'chat', planModel, { requireTools: true })
+
+    if (chain.length === 0) {
+      // No registry model AND no ANTHROPIC_API_KEY. Nothing can answer.
+      console.error('[chat] no usable model: registry empty and ANTHROPIC_API_KEY unset')
+      return new Response(JSON.stringify({ error: 'no_model_configured' }), {
+        status: 503,
+        headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+      })
+    }
+
+    // The model actually serving at this moment. Set only once a candidate has
+    // produced something — a candidate we are merely about to try may fail
+    // too, and billing it would charge for tokens that never existed.
+    let model = chain[0].model
+    const turnCeiling = MAX_TOKENS_PER_TURN[entitlement.plan] ?? MAX_TOKENS_PER_TURN.free
+
+    // Count the turn up front. A user who disconnects mid-stream still cost us
+    // the call, so this is charged on attempt, not on success.
+    await recordUsage(admin, accountId, 'chat_messages', 1)
 
     const systemPrompt = buildSystemPrompt(context || {})
 
@@ -982,6 +1057,37 @@ Deno.serve(async (req) => {
 
     const sendEvent = async (data) => {
       await writer.write(encoder.encode(`data: ${JSON.stringify(data)}\n\n`))
+    }
+
+    // Cumulative tokens across every iteration of this one turn. The iteration
+    // cap alone does not bound cost: twelve long iterations is a very different
+    // bill from twelve short ones. Declared out here so the finally block that
+    // records them can see them on the error path too.
+    let turnInputTokens  = 0
+    let turnOutputTokens = 0
+    // Cache tokens are billed at their own rates and are NOT included in
+    // input_tokens. Leaving them out understates the bill on every cached call.
+    let turnCacheWriteTokens = 0
+    let turnCacheReadTokens  = 0
+
+    // Tokens PER MODEL, because one turn can span more than one.
+    //
+    // A single counter charged against "the model" was wrong in both
+    // directions: a turn that ran three tool iterations on Opus and fell back
+    // to Sonnet on the fourth billed the whole turn at Sonnet rates, and one
+    // transient blip pinned every later iteration to the fallback even though
+    // they ran on the original model. Same field, different sign, both
+    // invisible on any single invoice.
+    const usageByModel = new Map()
+
+    const addUsage = (m, field, n) => {
+      if (!n) return
+      const u = usageByModel.get(m) ?? {
+        input_tokens: 0, output_tokens: 0,
+        cache_creation_input_tokens: 0, cache_read_input_tokens: 0,
+      }
+      u[field] += n
+      usageByModel.set(m, u)
     }
 
     // Run in background
@@ -1014,70 +1120,108 @@ Deno.serve(async (req) => {
         while (iterationCount < MAX_ITERATIONS) {
           iterationCount++
 
-          const response = await anthropic.messages.create({
-            model:      'claude-opus-4-6',
-            max_tokens: 4096,
-            system:     systemPrompt,
-            tools:      WISE_TOOLS,
-            messages:   sanitizeMessages(currentMessages),
-            stream:     true,
+          // Reset to the head of the chain each iteration. The chain itself
+          // is pruned below, so this reverts an iteration that fell back for a
+          // transient reason without re-dialling anything known to be dead.
+          model = chain[0].model
+
+          const events = streamWithFallback(chain, {
+            system:    systemPrompt,
+            tools:     WISE_TOOLS,
+            messages:  sanitizeMessages(currentMessages),
+            maxTokens: 4096,
+            signal:    req.signal,
+          }, async ({ failed, error, next, modelGone }) => {
+            // Only a genuine "this model does not exist" takes a model out of
+            // service. A 429 or a 502 is temporary, and switching a model off
+            // because the provider was briefly busy turns a five-minute blip
+            // into a permanent downgrade nobody remembers to undo.
+            if (modelGone) {
+              await quarantineModel(
+                admin, failed.model,
+                `${failed.config.id}: ${(error as Error).message}`,
+              )
+              // Drop it for the rest of this turn as well. Without this, a
+              // twelve-iteration tool loop re-dials the dead model twelve
+              // times — twelve round-trips of latency and twelve redundant
+              // writes, on every message, until someone redeploys.
+              const i = chain.indexOf(failed)
+              if (i !== -1 && chain.length > 1) chain.splice(i, 1)
+            } else {
+              console.warn(`[chat] ${failed.model} failed to start:`, (error as Error).message)
+            }
+
+            if (next) {
+              console.warn(`[chat] falling back ${failed.model} -> ${next.model}`)
+            }
+          }, (active) => {
+            // It is producing. NOW it is the model to bill.
+            model = active.model
           })
 
-          let assistantMessage = { role: 'assistant', content: [] }
-          let currentBlock     = null
-          let toolUses         = []
+          const assistantMessage = { role: 'assistant', content: [] }
+          const toolUses = []
+          // Fragments of each tool's JSON arguments, by tool id. Held outside
+          // the message so a half-received tool call cannot end up in the
+          // history that gets sent back next iteration.
+          const pendingArgs = new Map()
 
-          for await (const event of response) {
-            switch (event.type) {
-              case 'content_block_start':
-                currentBlock = event.content_block
-                if (currentBlock.type === 'text') {
-                  assistantMessage.content.push({ type: 'text', text: '' })
-                } else if (currentBlock.type === 'tool_use') {
-                  assistantMessage.content.push({
-                    type:  'tool_use',
-                    id:    currentBlock.id,
-                    name:  currentBlock.name,
-                    input: {},
-                  })
-                  await sendEvent({ type: 'tool_start', name: currentBlock.name, id: currentBlock.id })
-                }
+          for await (const ev of events) {
+            switch (ev.type) {
+              case 'usage':
+                turnInputTokens      += ev.input      ?? 0
+                turnOutputTokens     += ev.output     ?? 0
+                turnCacheWriteTokens += ev.cacheWrite ?? 0
+                turnCacheReadTokens  += ev.cacheRead  ?? 0
+                // …and against whichever model produced them.
+                addUsage(model, 'input_tokens',                ev.input)
+                addUsage(model, 'output_tokens',               ev.output)
+                addUsage(model, 'cache_creation_input_tokens', ev.cacheWrite)
+                addUsage(model, 'cache_read_input_tokens',     ev.cacheRead)
                 break
 
-              case 'content_block_delta':
-                if (event.delta.type === 'text_delta') {
-                  const lastIdx = assistantMessage.content.length - 1
-                  assistantMessage.content[lastIdx].text += event.delta.text
-                  await sendEvent({ type: 'text', delta: event.delta.text })
-                } else if (event.delta.type === 'input_json_delta') {
-                  // Accumulate tool input JSON
-                  const toolBlock = assistantMessage.content.find(
-                    (b) => b.type === 'tool_use' && b.id === currentBlock.id
-                  )
-                  if (toolBlock) {
-                    toolBlock._inputJson = (toolBlock._inputJson || '') + event.delta.partial_json
-                  }
-                }
+              case 'text': {
+                const last = assistantMessage.content.at(-1)
+                if (last?.type === 'text') last.text += ev.delta
+                else assistantMessage.content.push({ type: 'text', text: ev.delta })
+                await sendEvent({ type: 'text', delta: ev.delta })
+                break
+              }
+
+              case 'tool_start':
+                assistantMessage.content.push({
+                  type: 'tool_use', id: ev.id, name: ev.name, input: {},
+                })
+                pendingArgs.set(ev.id, '')
+                await sendEvent({ type: 'tool_start', name: ev.name, id: ev.id })
                 break
 
-              case 'content_block_stop':
-                if (currentBlock?.type === 'tool_use') {
-                  const toolBlock = assistantMessage.content.find(
-                    (b) => b.type === 'tool_use' && b.id === currentBlock.id
-                  )
-                  if (toolBlock) {
-                    try {
-                      toolBlock.input = JSON.parse(toolBlock._inputJson || '{}')
-                      delete toolBlock._inputJson
-                    } catch {
-                      toolBlock.input = {}
-                    }
-                    toolUses.push(toolBlock)
-                  }
-                }
+              case 'tool_input':
+                pendingArgs.set(ev.id, (pendingArgs.get(ev.id) ?? '') + ev.partial)
                 break
 
-              case 'message_stop':
+              case 'tool_end': {
+                const block = assistantMessage.content.find(
+                  (b) => b.type === 'tool_use' && b.id === ev.id,
+                )
+                if (!block) break
+                const raw = pendingArgs.get(ev.id) ?? ''
+                pendingArgs.delete(ev.id)
+                try {
+                  // A tool that takes no arguments sends nothing at all.
+                  block.input = raw.trim() === '' ? {} : JSON.parse(raw)
+                } catch {
+                  // Truncated arguments. Running the tool on a guess is worse
+                  // than running it on nothing: the schema's required fields
+                  // will reject it, which is the honest outcome.
+                  console.warn(`[chat] unparseable arguments for ${block.name}`)
+                  block.input = {}
+                }
+                toolUses.push(block)
+                break
+              }
+
+              case 'stop':
                 break
             }
           }
@@ -1086,6 +1230,23 @@ Deno.serve(async (req) => {
 
           // If no tool calls, we're done
           if (toolUses.length === 0) {
+            await sendEvent({ type: 'done', conversationId })
+            break
+          }
+
+          // Mid-loop ceiling. A tool loop that has already burned the turn's
+          // budget stops here regardless of how many iterations are left.
+          if (turnInputTokens + turnOutputTokens > turnCeiling) {
+            console.warn(
+              `[chat] turn ceiling hit for account ${accountId}: ` +
+              `${turnInputTokens + turnOutputTokens} > ${turnCeiling}`,
+            )
+            await sendEvent({
+              type: 'text',
+              delta:
+                '\n\n_I stopped here — this turn hit its processing limit. ' +
+                'Ask me to continue and I will pick up where I left off._',
+            })
             await sendEvent({ type: 'done', conversationId })
             break
           }
@@ -1110,9 +1271,58 @@ Deno.serve(async (req) => {
           }
         }
       } catch (err) {
-        console.error('Stream error:', err)
-        await sendEvent({ type: 'error', message: err.message })
+        // A provider failure is not the user's fault and should not read like
+        // a bug in the app. Distinguish "try again in a moment" from the rest,
+        // and say which provider, because with several configured "it failed"
+        // is not a debuggable report.
+        if (err instanceof ProviderError) {
+          console.error(
+            `[chat] ${err.provider} returned ${err.status} for ${model}:`,
+            err.body ?? err.message,
+          )
+          // Reaching here means EVERY candidate failed, so there is nothing
+          // left to fall back to. Say which kind of nothing.
+          await sendEvent({
+            type: 'error',
+            message: err.isModelNotFound
+              ? 'The AI model this app is set up to use is no longer available. ' +
+                'It has been taken out of service — an admin needs to pick another one.'
+              : err.retryable
+                ? 'The model is busy right now. Give it a moment and try again.'
+                : 'I could not reach the model for this request.',
+            retryable: err.retryable,
+          })
+        } else if (err?.name === 'AbortError') {
+          // The user navigated away mid-stream. Nothing to report, but the
+          // tokens already spent are still charged in the finally block.
+          console.log('[chat] client disconnected mid-stream')
+        } else {
+          console.error('Stream error:', err)
+          await sendEvent({ type: 'error', message: err.message })
+        }
       } finally {
+        // Record whatever was spent, including on the error path — a failed
+        // turn still cost real tokens.
+        await recordTokens(admin, accountId, 'chat', {
+          input_tokens:  turnInputTokens,
+          output_tokens: turnOutputTokens,
+        })
+
+        // Charge it. On a metered plan this draws the allowance then purchased
+        // credits; on a fixed plan it still records cost and margin, which is
+        // how you learn what a Pro subscriber actually costs you.
+        // Charge each model for exactly what it produced. A turn that spanned
+        // two models produces two ledger rows, which is also what makes the
+        // margin report readable afterwards.
+        for (const [usedModel, u] of usageByModel) {
+          await chargeUsage(admin, accountId, usedModel, u, 'chat')
+
+          // It answered, so clear any doubt recorded against it. Without this a
+          // model quarantined during a provider incident would stay switched
+          // off forever, and recovery would be someone noticing months later.
+          if (u.output_tokens > 0) await noteModelOk(admin, usedModel)
+        }
+
         await writer.close()
       }
     })()

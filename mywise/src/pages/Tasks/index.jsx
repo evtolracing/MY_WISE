@@ -1,8 +1,8 @@
-import { useState, useCallback } from 'react'
+import { useState, useCallback, useEffect, useMemo } from 'react'
 import { useAtom } from 'jotai'
 import {
   Box, Typography, Button, ToggleButton, ToggleButtonGroup,
-  TextField, InputAdornment, Chip, alpha, IconButton, Skeleton,
+  TextField, InputAdornment, Chip, alpha, IconButton, Skeleton, Checkbox,
 } from '@mui/material'
 import {
   SearchRounded, AddRounded, ViewListRounded, ViewKanbanRounded,
@@ -32,6 +32,13 @@ import { useTasks } from '@/hooks/useTasks'
 import KanbanBoard from '@/components/tasks/KanbanBoard'
 import TaskForm from '@/components/tasks/TaskForm'
 import TaskDetail from '@/components/tasks/TaskDetail'
+import TaskActionsMenu from '@/components/tasks/TaskActionsMenu'
+import ConfirmDialog from '@/components/common/ConfirmDialog'
+import BulkActionBar from '@/components/tasks/BulkActionBar'
+import {
+  toggleId, selectRange, selectAll, clearSelection, pruneSelection,
+  selectionState, idsNeeding, countLabel,
+} from '@/lib/selection'
 import { WiseDrawer } from '@/components/common/WiseDrawer'
 import AnimatedList from '@/components/common/AnimatedList'
 import { VirtualList } from '@/components/common/VirtualList'
@@ -100,7 +107,8 @@ function DelayPopover({ anchorEl, onClose, onConfirm }) {
 }
 
 // ─── Single task row ──────────────────────────────────────────────────────────
-function TaskRow({ task, onSelect, onToggle, onDelay, onMoveToProgress }) {
+function TaskRow({ task, onSelect, onToggle, onDelay, onMoveToProgress, onEdit, onDelete,
+                   selected = false, selectionActive = false, onSelectChange }) {
   const [delayAnchor, setDelayAnchor] = useState(null)
   const dueDateLocal = task.due_date ? parseDateLocal(task.due_date) : null
   const isOverdue  = dueDateLocal && isPast(dueDateLocal) && !isToday(dueDateLocal) && task.status !== 'done'
@@ -115,9 +123,29 @@ function TaskRow({ task, onSelect, onToggle, onDelay, onMoveToProgress }) {
       px: 2.5, py: 1.4,
       borderBottom: `1px solid ${tokens.border.subtle}`,
       transition: 'background 0.1s',
-      '&:hover': { background: alpha(tokens.gold[400], 0.025) },
+      background: selected ? alpha(tokens.gold[400], 0.07) : 'transparent',
+      '&:hover': { background: selected ? alpha(tokens.gold[400], 0.09) : alpha(tokens.gold[400], 0.025) },
       '&:last-child': { borderBottom: 'none' },
+      // The checkbox is hidden until hover, unless something is already
+      // selected — then every row shows one so the set is easy to extend.
+      '& .row-check': { opacity: selected || selectionActive ? 1 : 0 },
+      '&:hover .row-check': { opacity: 1 },
+      '@media (hover: none)': { '& .row-check': { opacity: 1 } },
     }}>
+      {/* Multi-select */}
+      <Checkbox
+        className="row-check"
+        checked={selected}
+        size="small"
+        onClick={(e) => { e.stopPropagation(); onSelectChange?.(task.id, e.shiftKey) }}
+        sx={{
+          p: 0.25, flexShrink: 0, transition: 'opacity 0.15s',
+          color: tokens.text.muted,
+          '&.Mui-checked': { color: tokens.gold[400] },
+        }}
+        inputProps={{ 'aria-label': `Select ${task.title}` }}
+      />
+
       {/* Complete toggle */}
       <Box
         onClick={(e) => { e.stopPropagation(); onToggle({ id: task.id, currentStatus: task.status }) }}
@@ -225,6 +253,14 @@ function TaskRow({ task, onSelect, onToggle, onDelay, onMoveToProgress }) {
             </IconButton>
           </WiseTooltip>
         )}
+
+        {/* Edit and delete without having to open the task first. */}
+        <TaskActionsMenu
+          task={task}
+          onOpen={onSelect}
+          onEdit={onEdit}
+          onDelete={onDelete}
+        />
       </Box>
 
       <DelayPopover
@@ -260,8 +296,17 @@ export default function TasksPage() {
   const [drawerOpen, setDrawerOpen]   = useAtom(taskDrawerOpenAtom)
   const [drawerMode, setDrawerMode]   = useState('detail') // 'detail' | 'create' | 'edit'
   const [creating, setCreating]       = useState(false)
+  // Task queued for deletion, awaiting confirmation. Deleting is a hard
+  // DELETE that cascades to subtasks and notes, with no undo anywhere.
+  const [pendingDelete, setPendingDelete] = useState(null)
+  // Multi-select. `anchor` is the last row clicked without shift, which is
+  // where a shift-click measures its range from.
+  const [selected, setSelected] = useState(() => new Set())
+  const [anchor, setAnchor]     = useState(null)
+  const [bulkConfirm, setBulkConfirm] = useState(false)
 
-  const { tasks, isLoading, isFetching, createTask, updateTask, toggleTask, moveTask, delayTask, deleteTask } = useTasks(filters)
+  const { tasks, isLoading, isFetching, createTask, updateTask, toggleTask, moveTask, delayTask, deleteTask,
+          bulkUpdate, bulkDelete, isBulkBusy } = useTasks(filters)
 
   // Run stagger animation after tasks finish loading (not on mount when nothing is rendered)
   const containerRef = useStaggerAnimation('[data-stagger]', [isLoading])
@@ -290,6 +335,73 @@ export default function TasksPage() {
     setDrawerOpen(true)
   }, [])
 
+  // ── Selection ───────────────────────────────────────────────────────────
+  const orderedIds = useMemo(() => tasks.map((t) => t.id), [tasks])
+
+  // Filters and search change what is on screen. Anything selected but now
+  // hidden must be dropped — bulk-deleting rows the user cannot see is the
+  // worst possible outcome here.
+  useEffect(() => {
+    setSelected((prev) => {
+      if (prev.size === 0) return prev
+      const pruned = pruneSelection(prev, orderedIds)
+      return pruned.size === prev.size ? prev : pruned
+    })
+  }, [orderedIds])
+
+  const handleSelectChange = useCallback((id, shiftKey) => {
+    setSelected((prev) => {
+      if (shiftKey && anchor) return selectRange(prev, orderedIds, anchor, id)
+      return toggleId(prev, id)
+    })
+    if (!shiftKey) setAnchor(id)
+  }, [anchor, orderedIds])
+
+  const clearSelected = useCallback(() => {
+    setSelected(clearSelection())
+    setAnchor(null)
+  }, [])
+
+  // Esc clears, the way it does in every file manager.
+  useEffect(() => {
+    if (selected.size === 0) return
+    const onKey = (e) => { if (e.key === 'Escape') clearSelected() }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [selected.size, clearSelected])
+
+  const selectedTasks = useMemo(
+    () => tasks.filter((t) => selected.has(t.id)),
+    [tasks, selected],
+  )
+
+  const runBulk = (action) => {
+    const ids = idsNeeding(selectedTasks, action)
+    if (ids.length === 0) { clearSelected(); return }
+
+    const updates = {
+      start:    { status: 'in_progress', delay_reason: null, delayed_at: null },
+      pause:    { status: 'delayed', delayed_at: new Date().toISOString() },
+      complete: { status: 'done', completed_at: new Date().toISOString() },
+      reopen:   { status: 'todo', completed_at: null },
+    }[action]
+
+    bulkUpdate({
+      ids,
+      updates,
+      successMessage: `${countLabel(ids.length)} ${
+        { start: 'started', pause: 'paused', complete: 'completed', reopen: 'reopened' }[action]
+      }`,
+    })
+    clearSelected()
+  }
+
+  const confirmBulkDelete = () => {
+    bulkDelete([...selected])
+    setBulkConfirm(false)
+    clearSelected()
+  }
+
   const handleCreate = (data) => {
     createTask(data)
     setDrawerOpen(false)
@@ -298,6 +410,16 @@ export default function TasksPage() {
   const handleUpdate = (data) => {
     updateTask({ id: selectedTask.id, ...data })
     setDrawerOpen(false)
+  }
+
+  const requestDelete = useCallback((task) => setPendingDelete(task), [])
+
+  const confirmDelete = () => {
+    if (!pendingDelete) return
+    deleteTask(pendingDelete.id)
+    // Close the drawer if it was showing the task we just removed.
+    if (selectedTask?.id === pendingDelete.id) setDrawerOpen(false)
+    setPendingDelete(null)
   }
 
   const isDesktop = typeof window !== 'undefined' && window.innerWidth > 768
@@ -419,12 +541,20 @@ export default function TasksPage() {
           ) : tasks.length > 60 ? (
             <VirtualList items={tasks} height={600}>
               {(task) => <TaskRow key={task.id} task={task} onSelect={openDetail} onToggle={toggleTask}
+                onEdit={openEdit} onDelete={requestDelete}
+                selected={selected.has(task.id)}
+                selectionActive={selected.size > 0}
+                onSelectChange={handleSelectChange}
                 onDelay={delayTask} onMoveToProgress={(id) => moveTask({ id, status: 'in_progress' })} />}
             </VirtualList>
           ) : (
             <AnimatedList>
               {tasks.map((task) => (
                 <TaskRow key={task.id} task={task} onSelect={openDetail} onToggle={toggleTask}
+                  onEdit={openEdit} onDelete={requestDelete}
+                  selected={selected.has(task.id)}
+                  selectionActive={selected.size > 0}
+                  onSelectChange={handleSelectChange}
                   onDelay={delayTask} onMoveToProgress={(id) => moveTask({ id, status: 'in_progress' })} />
               ))}
             </AnimatedList>
@@ -450,6 +580,9 @@ export default function TasksPage() {
               initialTasks={tasks}
               onTaskMove={(id, status) => moveTask({ id, status })}
               onAddTask={() => openCreate()}
+              onTaskOpen={openDetail}
+              onTaskEdit={openEdit}
+              onTaskDelete={requestDelete}
             />
           </Box>
         )}
@@ -476,7 +609,7 @@ export default function TasksPage() {
           <TaskDetail
             taskId={selectedTask.id}
             onEdit={openEdit}
-            onDelete={() => { deleteTask(selectedTask.id); setDrawerOpen(false) }}
+            onDelete={() => requestDelete(selectedTask)}
             onClose={() => setDrawerOpen(false)}
           />
         )}
@@ -494,6 +627,48 @@ export default function TasksPage() {
           />
         )}
       </WiseDrawer>
+
+      {/* Bulk actions — floats over the list while anything is selected. */}
+      <BulkActionBar
+        selectedTasks={selectedTasks}
+        totalVisible={tasks.length}
+        busy={isBulkBusy}
+        onStart={() => runBulk('start')}
+        onPause={() => runBulk('pause')}
+        onComplete={() => runBulk('complete')}
+        onReopen={() => runBulk('reopen')}
+        onDelete={() => setBulkConfirm(true)}
+        onSelectAll={() => setSelected(selectAll(orderedIds))}
+        onClear={clearSelected}
+      />
+
+      <ConfirmDialog
+        open={bulkConfirm}
+        title={`Delete ${countLabel(selected.size)}?`}
+        body={`${countLabel(selected.size)} will be removed, along with their subtasks and notes. This cannot be undone.`}
+        confirmLabel={`Delete ${countLabel(selected.size)}`}
+        busy={isBulkBusy}
+        onConfirm={confirmBulkDelete}
+        onClose={() => setBulkConfirm(false)}
+      />
+
+      {/* Delete confirmation — one dialog for every route into deletion:
+          the row menu, the kanban card menu, and the detail drawer. */}
+      <ConfirmDialog
+        open={!!pendingDelete}
+        title="Delete this task?"
+        body={
+          <>
+            <strong style={{ color: tokens.text.primary }}>
+              {pendingDelete?.title}
+            </strong>
+            {' '}will be removed, along with its subtasks and notes. This cannot be undone.
+          </>
+        }
+        confirmLabel="Delete task"
+        onConfirm={confirmDelete}
+        onClose={() => setPendingDelete(null)}
+      />
 
     </Box>
   )

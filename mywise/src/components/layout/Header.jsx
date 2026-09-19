@@ -14,6 +14,7 @@ import { tokens } from '@/theme'
 import { format } from 'date-fns'
 import NotificationsPanel from './NotificationsPanel'
 import WiseActionBar from '../wise/WiseActionBar'
+import ThemeToggle from '@/components/common/ThemeToggle'
 
 export default function Header() {
   const { user, profile } = useAuthStore()
@@ -116,6 +117,8 @@ export default function Header() {
               </Typography>
             </Box>
           </Tooltip>
+
+          <ThemeToggle />
 
           <Tooltip title="Notifications" placement="bottom">
             <IconButton

@@ -186,6 +186,68 @@ export function useTasks(filters) {
     },
   })
 
+
+  // ── Bulk update ─────────────────────────────────────────────────────────
+  // One round trip for the whole selection. Firing N single-row mutations
+  // would mean N optimistic updates, N rollbacks on failure, and N toasts.
+  const bulkUpdate = useMutation({
+    mutationFn: async ({ ids, updates }) => {
+      if (!ids?.length) return []
+      const { data, error } = await supabase
+        .from('tasks')
+        .update({ ...updates, updated_at: new Date().toISOString() })
+        .in('id', ids)
+        .select('*, life_areas(id, name, color, icon)')
+      if (error) throw error
+      return data ?? []
+    },
+    onMutate: async ({ ids, updates }) => {
+      await qc.cancelQueries({ queryKey: taskKeys.all })
+      const prev = snapshotAllLists(qc)
+      for (const id of ids ?? []) {
+        updateTaskInAllLists(qc, id, (t) => ({ ...t, ...updates }))
+      }
+      return { prev }
+    },
+    onError: (err, vars, ctx) => {
+      if (ctx?.prev) rollbackAll(qc, ctx.prev)
+      toast.error(`Could not update ${vars?.ids?.length ?? 0} tasks`)
+    },
+    onSuccess: (rows, vars) => {
+      qc.invalidateQueries({ queryKey: taskKeys.all })
+      const n = rows?.length ?? vars?.ids?.length ?? 0
+      if (n > 0) toast.success(vars?.successMessage ?? `Updated ${n} task${n === 1 ? '' : 's'}`)
+    },
+  })
+
+  // ── Bulk delete ─────────────────────────────────────────────────────────
+  const bulkDelete = useMutation({
+    mutationFn: async (ids) => {
+      if (!ids?.length) return 0
+      const { error } = await supabase.from('tasks').delete().in('id', ids)
+      if (error) throw error
+      return ids.length
+    },
+    onMutate: async (ids) => {
+      await qc.cancelQueries({ queryKey: taskKeys.all })
+      const prev = snapshotAllLists(qc)
+      const doomed = new Set(ids ?? [])
+      qc.getQueriesData({ queryKey: ['tasks', 'list'] }).forEach(([key, data]) => {
+        if (!Array.isArray(data)) return
+        qc.setQueryData(key, data.filter((t) => !doomed.has(t.id)))
+      })
+      return { prev }
+    },
+    onError: (_, ids, ctx) => {
+      if (ctx?.prev) rollbackAll(qc, ctx.prev)
+      toast.error(`Could not delete ${ids?.length ?? 0} tasks`)
+    },
+    onSuccess: (n) => {
+      qc.invalidateQueries({ queryKey: taskKeys.all })
+      if (n > 0) toast.success(`Deleted ${n} task${n === 1 ? '' : 's'}`)
+    },
+  })
+
   // ── Move task (kanban status change) ────────────────────────────────────
   const moveTask = useMutation({
     mutationFn: async ({ id, status }) => {
@@ -323,6 +385,9 @@ export function useTasks(filters) {
     updateTask:  updateTask.mutate,
     toggleTask:  toggleTask.mutate,
     deleteTask:  deleteTask.mutate,
+    bulkUpdate:  bulkUpdate.mutate,
+    bulkDelete:  bulkDelete.mutate,
+    isBulkBusy:  bulkUpdate.isPending || bulkDelete.isPending,
     moveTask:    moveTask.mutate,
     delayTask:   delayTask.mutate,
     breakdownTask: breakdownTask.mutateAsync,

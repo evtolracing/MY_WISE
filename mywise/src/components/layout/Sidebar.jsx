@@ -10,11 +10,12 @@ import {
   AutoStoriesRounded, FitnessCenterRounded, BarChartRounded,
   PowerRounded, SettingsRounded, NotificationsRounded,
   ChevronLeftRounded, ChevronRightRounded, LightbulbRounded,
-  PsychologyRounded,
+  PsychologyRounded, ShieldRounded,
 } from '@mui/icons-material'
 import { motion, AnimatePresence } from 'framer-motion'
 import { useAuthStore } from '@/store/auth'
 import { useUIStore } from '@/store/ui'
+import { useIsAdmin } from '@/hooks/useBilling'
 import { tokens } from '@/theme'
 
 const NAV_ITEMS = [
@@ -53,6 +54,9 @@ const NAV_ITEMS = [
     items: [
       { label: 'Integrations', icon: PowerRounded, path: '/integrations', key: 'integrations' },
       { label: 'Settings', icon: SettingsRounded, path: '/settings', key: 'settings' },
+      // Hidden unless the signed-in user is in admin_users. This only hides the
+      // link — the admin edge function re-checks is_admin() on every action.
+      { label: 'Admin', icon: ShieldRounded, path: '/admin', key: 'admin', adminOnly: true },
     ],
   },
 ]
@@ -65,6 +69,7 @@ export default function Sidebar() {
   const navigate = useNavigate()
   const { user, profile, signOut } = useAuthStore()
   const { sidebarCollapsed, collapseSidebar, toggleNotifications } = useUIStore()
+  const { isAdmin } = useIsAdmin()
 
   const collapsed = sidebarCollapsed
   const width = collapsed ? SIDEBAR_COLLAPSED_WIDTH : SIDEBAR_WIDTH
@@ -197,7 +202,7 @@ export default function Sidebar() {
               </AnimatePresence>
 
               <List dense disablePadding>
-                {group.items.map((item) => {
+                {group.items.filter((i) => !i.adminOnly || isAdmin).map((item) => {
                   const active = isActive(item.path)
                   const Icon = item.icon
 

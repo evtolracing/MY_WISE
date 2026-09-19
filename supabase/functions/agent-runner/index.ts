@@ -1,8 +1,26 @@
 // supabase/functions/agent-runner/index.ts
 // Executes an agent: loads its config, runs it against Claude, persists output
 
-import Anthropic from 'npm:@anthropic-ai/sdk@0.24.3'
+import {
+  modelChainForSurface, streamWithFallback, quarantineModel, noteModelOk,
+  ProviderError,
+} from '../_shared/providers/index.ts'
+import { collectEvents, usageForBilling } from '../_shared/providers/collect.ts'
 import { createClient } from 'npm:@supabase/supabase-js@2'
+import {
+  serviceClient,
+  accountIdForUser,
+  getEntitlement,
+  checkQuota,
+  recordUsage,
+  recordTokens,
+  modelFor,
+  quotaExceeded,
+  planRequired,
+  checkCredit,
+  chargeUsage,
+  outOfCredits,
+} from '../_shared/entitlements.ts'
 
 const corsHeaders = {
   'Access-Control-Allow-Origin': '*',
@@ -122,7 +140,13 @@ async function executeTool(name, input, supabase) {
       if (!braveKey) {
         return { success: false, error: 'BRAVE_SEARCH_API_KEY not configured.' }
       }
-      try {
+      // Hoisted so the error handler can close the run out. Without it a run that
+  // throws stays at status 'running' for ever: the row is inserted before the
+  // work starts and only updated on the success path, so the user's history
+  // fills with agents that look like they are still thinking.
+  let runId = null
+
+  try {
         const searchUrl = new URL('https://api.search.brave.com/res/v1/web/search')
         searchUrl.searchParams.set('q', input.query)
         searchUrl.searchParams.set('count', '5')
@@ -177,6 +201,96 @@ Deno.serve(async (req) => {
   try {
     const { agentId, triggerData = {} } = await req.json()
 
+    // ── Entitlement and daily budget ─────────────────────────────────────────
+    // Agents are the expensive feature: they run unattended on a schedule, so
+    // an uncapped agent is an open tab. Everything here happens before the
+    // agent row is even loaded.
+    const admin     = serviceClient()
+    const accountId = await accountIdForUser(admin, user.id)
+
+    if (!accountId) {
+      console.error('[agent-runner] no account for user', user.id)
+      return new Response(JSON.stringify({ error: 'no_account' }), {
+        status: 403,
+        headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+      })
+    }
+
+    const entitlement = await getEntitlement(admin, accountId)
+
+    if ((entitlement.limits?.agents_max ?? 0) === 0) {
+      return planRequired('Agents', corsHeaders)
+    }
+
+    // Credit gate first on a metered plan. An agent runs unattended on a
+    // schedule, so this is the check that stops a loop billing all night.
+    if (entitlement.limits?.metered === true) {
+      const credit = await checkCredit(admin, accountId)
+      if (!credit.allowed) {
+        await admin.from('agents')
+          .update({ active: false })
+          .eq('account_id', accountId)
+          .eq('active', true)
+
+        await admin.from('notifications').insert({
+          user_id: user.id,
+          account_id: accountId,
+          title: credit.reason === 'spend_cap'
+            ? 'Agents paused — spending limit reached'
+            : 'Agents paused — out of credit',
+          body: credit.reason === 'spend_cap'
+            ? 'Your agents hit this period\'s spending limit and have been paused. Raise the limit in Settings to restart them.'
+            : 'Your agents ran out of credit and have been paused. Top up in Settings to restart them.',
+          type: 'system',
+        })
+
+        return outOfCredits(credit, corsHeaders)
+      }
+    }
+
+    const runQuota = await checkQuota(
+      admin, accountId, 'agent_runs', 'agent_runs_per_day',
+    )
+    if (!runQuota.allowed) {
+      // Pause the account's agents rather than failing the same run on a
+      // schedule forever. Silent repeated failure is worse than a clear stop.
+      await admin.from('agents')
+        .update({ active: false })
+        .eq('account_id', accountId)
+        .eq('active', true)
+
+      await admin.from('notifications').insert({
+        user_id: user.id,
+        account_id: accountId,
+        title: 'Agents paused — daily limit reached',
+        body: `Your agents used all ${runQuota.quota} runs available today and have been paused. They can be switched back on from the Agents page.`,
+        type: 'system',
+      })
+
+      return quotaExceeded(runQuota, 'agent runs', corsHeaders)
+    }
+
+    // What can run this agent, in order. More than one candidate because a
+    // scheduled agent fails at 3am with nobody watching — falling back to a
+    // working model beats a run history full of 500s.
+    const planModel = modelFor(entitlement)
+    const chain     = await modelChainForSurface(admin, 'agent', planModel, { requireTools: true })
+
+    if (chain.length === 0) {
+      // Deliberately before the run row is created: there is nothing to
+      // record a failure against yet, and an agent_runs row for a run that
+      // never started would show up in the user's history as a mystery error.
+      console.error('[agent-runner] no usable model: registry empty and ANTHROPIC_API_KEY unset')
+      return new Response(JSON.stringify({ error: 'no_model_configured' }), {
+        status: 503,
+        headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+      })
+    }
+
+    // What actually ran, which is what gets billed — it moves if we fall back.
+    let model = chain[0].model
+    await recordUsage(admin, accountId, 'agent_runs', 1)
+
     // Load agent
     const { data: agent, error: agentErr } = await supabase
       .from('agents').select('*').eq('id', agentId).single()
@@ -192,7 +306,7 @@ Deno.serve(async (req) => {
       trigger_data: triggerData,
     }).select().single()
 
-    const runId = run?.id
+    runId = run?.id
 
     // Get context
     const [tasksRes, eventsRes] = await Promise.all([
@@ -218,8 +332,6 @@ Trigger context: ${JSON.stringify(triggerData)}
       ? ALL_TOOLS.filter(t => agent.tools_enabled.includes(t.name))
       : ALL_TOOLS
 
-    const anthropic = new Anthropic({ apiKey: Deno.env.get('ANTHROPIC_API_KEY')! })
-
     // Agentic loop
     let messages = [{ role: 'user', content: userMessage }]
     let outputText = ''
@@ -230,39 +342,67 @@ Trigger context: ${JSON.stringify(triggerData)}
     while (iterations < MAX_ITER) {
       iterations++
 
-      const response = await anthropic.messages.create({
-        model:      'claude-opus-4-6',
-        max_tokens: 1024,
-        system:     systemPrompt,
-        tools:      enabledTools,
-        messages,
-      })
+      // Reset to the head of the chain; it is pruned below, so this reverts a
+      // transient fallback without re-dialling anything known to be dead.
+      model = chain[0].model
 
-      // Collect text
-      for (const block of response.content) {
-        if (block.type === 'text') outputText += block.text
-      }
+      // Tokens land here as they arrive, so a stream that dies halfway is
+      // still billed. The provider charges us for those input tokens whether
+      // or not we got an answer.
+      const sink = { usage: { input: 0, output: 0, cacheWrite: 0, cacheRead: 0 } }
+      let completion
 
-      if (response.stop_reason === 'end_turn') break
-
-      if (response.stop_reason === 'tool_use') {
-        const toolUses = response.content.filter(b => b.type === 'tool_use')
-        const toolResults = []
-
-        for (const tu of toolUses) {
-          const result = await executeTool(tu.name, tu.input, supabase)
-          actionsTaken.push({ tool: tu.name, input: tu.input, result })
-          toolResults.push({ type: 'tool_result', tool_use_id: tu.id, content: JSON.stringify(result) })
+      try {
+        completion = await collectEvents(streamWithFallback(chain, {
+          system:    systemPrompt,
+          tools:     enabledTools,
+          messages,
+          maxTokens: 1024,
+        }, async ({ failed, error, next, modelGone }) => {
+          if (modelGone) {
+            await quarantineModel(
+              admin, failed.model, `${failed.config.id}: ${(error as Error).message}`,
+            )
+            const i = chain.indexOf(failed)
+            if (i !== -1 && chain.length > 1) chain.splice(i, 1)
+          }
+          if (next) {
+            console.warn(`[agent-runner] falling back ${failed.model} -> ${next.model}`)
+          }
+        }, (active) => { model = active.model }), sink)
+      } catch (err) {
+        // Bill what was spent before it failed, then let the outer handler
+        // mark the run as errored. Swallowing the cost of a failed run is how
+        // an agent that fails all night becomes an invisible bill.
+        const partial = usageForBilling(sink.usage)
+        if (partial.input_tokens || partial.output_tokens) {
+          await recordTokens(admin, accountId, 'agent', partial)
+          await chargeUsage(admin, accountId, model, partial, 'agent')
         }
-
-        messages = [
-          ...messages,
-          { role: 'assistant', content: response.content },
-          { role: 'user',      content: toolResults },
-        ]
-      } else {
-        break
+        throw err
       }
+
+      const usage = usageForBilling(completion.usage)
+      await recordTokens(admin, accountId, 'agent', usage)
+      await chargeUsage(admin, accountId, model, usage, 'agent')
+
+      outputText += completion.text
+      if (completion.usage.output > 0) await noteModelOk(admin, model)
+
+      if (completion.toolUses.length === 0) break
+
+      const toolResults = []
+      for (const tu of completion.toolUses) {
+        const result = await executeTool(tu.name, tu.input, supabase)
+        actionsTaken.push({ tool: tu.name, input: tu.input, result })
+        toolResults.push({ type: 'tool_result', tool_use_id: tu.id, content: JSON.stringify(result) })
+      }
+
+      messages = [
+        ...messages,
+        completion.message,
+        { role: 'user', content: toolResults },
+      ]
     }
 
     // Mark run complete
@@ -290,6 +430,20 @@ Trigger context: ${JSON.stringify(triggerData)}
 
   } catch (err) {
     console.error('Agent runner error:', err)
+
+    if (runId) {
+      // Best effort. A failed close-out must not mask the original error.
+      try {
+        await supabase.from('agent_runs').update({
+          status:        'error',
+          completed_at:  new Date().toISOString(),
+          error_message: String(err?.message ?? err).slice(0, 1000),
+        }).eq('id', runId)
+      } catch (e) {
+        console.error('could not close out run', runId, e)
+      }
+    }
+
     return new Response(JSON.stringify({ error: err.message }), {
       status: 500,
       headers: { ...corsHeaders, 'Content-Type': 'application/json' },

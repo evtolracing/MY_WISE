@@ -3,9 +3,17 @@ import { createTheme, alpha } from '@mui/material/styles'
 // ─── Obsidian Intelligence Palette ───────────────────────────────────────────
 // Deep obsidian blacks · Warm amber gold · Radix sage · Ice blue accents
 // NOT purple gradients. NOT generic AI. Something genuinely new.
+//
+// TWO PALETTES, ONE OBJECT.
+// `tokens` is a live, MUTABLE object. Roughly five hundred call sites across the
+// app read `tokens.bg.surface`, `alpha(tokens.gold[400], 0.1)` and friends
+// directly, so the values have to stay real colour strings — MUI's alpha()
+// cannot parse a CSS custom property, which rules out the usual var(--x)
+// approach. Instead, applyTokens() rewrites this same object in place and the
+// tree re-renders, so every one of those call sites picks up the new palette
+// without a single component change.
 
-export const tokens = {
-  // Backgrounds — layered depth
+export const DARK = {
   bg: {
     base:    '#080B10',   // true base — deepest layer
     surface: '#0D1117',   // cards, panels
@@ -13,61 +21,143 @@ export const tokens = {
     overlay: '#1A2130',   // modals, popovers
     subtle:  '#0F1520',   // hover states
   },
-  // Borders — barely-there structure
   border: {
     subtle:  'rgba(255,255,255,0.04)',
     default: 'rgba(255,255,255,0.07)',
     strong:  'rgba(255,255,255,0.12)',
     focus:   'rgba(212,175,82,0.5)',
   },
-  // Gold — the signature accent
   gold: {
-    50:  '#FDF8E7',
-    100: '#F9EEB8',
-    200: '#F3DC82',
-    300: '#ECC94B',
+    50: '#FDF8E7', 100: '#F9EEB8', 200: '#F3DC82', 300: '#ECC94B',
     400: '#D4AF52',  // ← primary gold
-    500: '#B8960E',
-    600: '#956C00',
+    500: '#B8960E', 600: '#956C00',
     glow: 'rgba(212,175,82,0.15)',
     glowStrong: 'rgba(212,175,82,0.25)',
   },
-  // Sage — secondary accent (Radix-inspired)
   sage: {
-    100: '#D5E3DC',
-    200: '#9BBDAD',
-    300: '#6BA08A',
-    400: '#4A8870',  // ← primary sage
-    500: '#2E6B54',
+    100: '#D5E3DC', 200: '#9BBDAD', 300: '#6BA08A',
+    400: '#4A8870', 500: '#2E6B54',
     glow: 'rgba(74,136,112,0.12)',
   },
-  // Ice — tertiary accent for data/analytics
   ice: {
-    100: '#C8E8F5',
-    200: '#93CEEA',
-    300: '#5AAFDB',
-    400: '#2E94C4',  // ← primary ice
+    100: '#C8E8F5', 200: '#93CEEA', 300: '#5AAFDB', 400: '#2E94C4',
     glow: 'rgba(46,148,196,0.12)',
   },
-  // Semantic
   status: {
-    success: '#3EBA7C',
-    warning: '#E8A93C',
-    error:   '#E05F5F',
-    info:    '#5EB8E8',
+    success: '#3EBA7C', warning: '#E8A93C', error: '#E05F5F', info: '#5EB8E8',
   },
-  // Text
   text: {
     primary:   '#EDF2F7',
     secondary: '#7A8BA0',
-    muted:     '#475568',
-    inverse:   '#080B10',
+    // Nudged up from #475568, which was only 2.60:1 on the base background —
+    // below even the 3:1 bar for de-emphasised UI. This is 3.6:1 and reads as
+    // the same slate.
+    muted:     '#5A6B82',
+    inverse:   '#080B10',   // text ON an accent fill
+  },
+  // Not a colour: things the theme itself needs to branch on.
+  meta: {
+    mode: 'dark',
+    shadow: (n) => `0 ${n}px ${n * 4}px rgba(0,0,0,${0.3 + n * 0.04})`,
+    pageGlow: `
+      radial-gradient(ellipse 80% 50% at 20% -10%, rgba(212,175,82,0.04) 0%, transparent 60%),
+      radial-gradient(ellipse 60% 40% at 80% 100%, rgba(74,136,112,0.03) 0%, transparent 60%)
+    `,
   },
 }
 
-export const theme = createTheme({
+// ─── Daylight ────────────────────────────────────────────────────────────────
+// Warm paper rather than clinical white, so it reads as the same product in
+// daylight rather than a different one. Every foreground colour here clears
+// WCAG AA (4.5:1) against both #FAF8F4 and #FFFFFF — asserted in
+// theme.test.js, because a light theme is exactly where contrast quietly rots.
+//
+// The gold had to move a long way: #D4AF52 is 9.4:1 on obsidian but only
+// 2.2:1 on white, which is unreadable. The daylight gold is darker and the
+// filled-button text flips to white to compensate.
+
+export const LIGHT = {
+  bg: {
+    base:    '#FAF8F4',   // warm paper
+    surface: '#FFFFFF',
+    raised:  '#FFFFFF',
+    overlay: '#FFFFFF',
+    subtle:  '#F1EDE6',
+  },
+  border: {
+    subtle:  'rgba(16,20,28,0.06)',
+    default: 'rgba(16,20,28,0.11)',
+    strong:  'rgba(16,20,28,0.18)',
+    focus:   'rgba(138,109,18,0.45)',
+  },
+  gold: {
+    50: '#FDF9EC', 100: '#F6EDC9', 200: '#DCC471', 300: '#A5851F',
+    400: '#8A6D12',  // ← primary gold, 4.9:1 on white
+    500: '#6E5609', 600: '#553F04',
+    glow: 'rgba(138,109,18,0.10)',
+    glowStrong: 'rgba(138,109,18,0.18)',
+  },
+  sage: {
+    100: '#E3EEE8', 200: '#A9C7B8', 300: '#5C8E77',
+    400: '#2F6B54', 500: '#1F5340',
+    glow: 'rgba(47,107,84,0.10)',
+  },
+  ice: {
+    100: '#DFF0F8', 200: '#9CCBE2', 300: '#4E92B5', 400: '#1E6E96',
+    glow: 'rgba(30,110,150,0.10)',
+  },
+  status: {
+    success: '#1F7A4D', warning: '#8A5E04', error: '#B5352A', info: '#1E6E96',
+  },
+  text: {
+    primary:   '#191E27',
+    secondary: '#4C5869',
+    muted:     '#626D84',
+    inverse:   '#FFFFFF',
+  },
+  meta: {
+    mode: 'light',
+    // Daylight shadows are tighter and far softer; the dark theme's heavy
+    // drop shadows look like smudges on paper.
+    shadow: (n) => `0 ${n}px ${n * 3}px rgba(16,20,28,${0.04 + n * 0.012})`,
+    pageGlow: `
+      radial-gradient(ellipse 80% 50% at 20% -10%, rgba(138,109,18,0.05) 0%, transparent 60%),
+      radial-gradient(ellipse 60% 40% at 80% 100%, rgba(47,107,84,0.04) 0%, transparent 60%)
+    `,
+  },
+}
+
+export const PALETTES = { dark: DARK, light: LIGHT }
+
+/**
+ * The live palette. Mutated in place by applyTokens so that every existing
+ * `import { tokens }` keeps working and keeps pointing at the current mode.
+ */
+export const tokens = JSON.parse(JSON.stringify(
+  { bg: DARK.bg, border: DARK.border, gold: DARK.gold, sage: DARK.sage,
+    ice: DARK.ice, status: DARK.status, text: DARK.text },
+))
+tokens.meta = { ...DARK.meta }
+
+/** Overwrite `tokens` in place with the named palette. Returns the mode used. */
+export function applyTokens(mode) {
+  const next = PALETTES[mode] ?? DARK
+  for (const group of Object.keys(next)) {
+    if (group === 'meta') { tokens.meta = { ...next.meta }; continue }
+    // Replace the group's contents rather than the group object, so anything
+    // holding a reference to tokens.bg (etc.) still sees the update.
+    for (const key of Object.keys(tokens[group] ?? {})) delete tokens[group][key]
+    Object.assign(tokens[group], next[group])
+  }
+  return next.meta.mode
+}
+
+export function buildTheme(mode = 'dark') {
+  applyTokens(mode)
+  const t = tokens
+  return createTheme({
   palette: {
-    mode: 'dark',
+    mode: t.meta.mode,
     primary: {
       main:        tokens.gold[400],
       light:       tokens.gold[300],
@@ -209,10 +299,11 @@ export const theme = createTheme({
         body: {
           height: '100%',
           background: tokens.bg.base,
-          backgroundImage: `
-            radial-gradient(ellipse 80% 50% at 20% -10%, rgba(212,175,82,0.04) 0%, transparent 60%),
-            radial-gradient(ellipse 60% 40% at 80% 100%, rgba(74,136,112,0.03) 0%, transparent 60%)
-          `,
+          backgroundImage: t.meta.pageGlow,
+          // Tells the browser to render native scrollbars, form controls and
+          // the like for this mode. Without it the daylight theme gets dark
+          // scrollbars and a dark autofill background.
+          colorScheme: t.meta.mode,
           backgroundAttachment: 'fixed',
         },
         '#root': { height: '100%', display: 'flex', flexDirection: 'column' },
@@ -230,15 +321,9 @@ export const theme = createTheme({
           backgroundImage: 'none',
           backgroundColor: tokens.bg.surface,
           border: `1px solid ${tokens.border.subtle}`,
-          '&.MuiPaper-elevation1': {
-            boxShadow: '0 1px 3px rgba(0,0,0,0.4), 0 1px 2px rgba(0,0,0,0.3)',
-          },
-          '&.MuiPaper-elevation2': {
-            boxShadow: '0 4px 12px rgba(0,0,0,0.5)',
-          },
-          '&.MuiPaper-elevation4': {
-            boxShadow: '0 8px 32px rgba(0,0,0,0.6), 0 2px 8px rgba(0,0,0,0.4)',
-          },
+          '&.MuiPaper-elevation1': { boxShadow: t.meta.shadow(1) },
+          '&.MuiPaper-elevation2': { boxShadow: t.meta.shadow(2) },
+          '&.MuiPaper-elevation4': { boxShadow: t.meta.shadow(4) },
         },
       },
     },
@@ -270,11 +355,20 @@ export const theme = createTheme({
           transition: 'all 0.15s ease',
         },
         contained: {
-          background: `linear-gradient(135deg, ${tokens.gold[400]} 0%, ${tokens.gold[300]} 100%)`,
-          color: '#0D0D0D',
+          // In the dark theme the gold is light, so it carries dark text and
+          // the gradient runs toward the lighter end. In daylight the gold is
+          // dark enough to read on white, which means white text and a
+          // gradient toward the DARKER end — running it lighter would drop the
+          // label to 3.5:1.
+          background: t.meta.mode === 'light'
+            ? `linear-gradient(135deg, ${tokens.gold[500]} 0%, ${tokens.gold[400]} 100%)`
+            : `linear-gradient(135deg, ${tokens.gold[400]} 0%, ${tokens.gold[300]} 100%)`,
+          color: tokens.text.inverse,
           boxShadow: `0 2px 12px ${tokens.gold.glow}`,
           '&:hover': {
-            background: `linear-gradient(135deg, ${tokens.gold[300]} 0%, ${tokens.gold[200]} 100%)`,
+            background: t.meta.mode === 'light'
+              ? `linear-gradient(135deg, ${tokens.gold[600]} 0%, ${tokens.gold[500]} 100%)`
+              : `linear-gradient(135deg, ${tokens.gold[300]} 0%, ${tokens.gold[200]} 100%)`,
             boxShadow: `0 4px 20px ${tokens.gold.glowStrong}`,
             transform: 'translateY(-1px)',
           },
@@ -357,7 +451,7 @@ export const theme = createTheme({
           borderRadius: 6,
           fontSize: '0.75rem',
           color: tokens.text.primary,
-          boxShadow: '0 4px 16px rgba(0,0,0,0.5)',
+          boxShadow: t.meta.shadow(4),
         },
         arrow: {
           color: tokens.bg.overlay,
@@ -424,5 +518,9 @@ export const theme = createTheme({
     },
   },
 })
+}
+
+// Back-compat: the dark theme, as before.
+export const theme = buildTheme('dark')
 
 export default theme

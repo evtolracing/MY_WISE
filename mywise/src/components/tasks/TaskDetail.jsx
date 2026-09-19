@@ -73,7 +73,15 @@ export default function TaskDetail({ taskId, onEdit, onDelete, onClose }) {
     } catch {}
   }
 
+  // Hand deletion up to the page, which owns the confirmation dialog. The
+  // local fallback only fires if this component is used without an onDelete —
+  // previously it always fired, so the onDelete prop was dead and deletes
+  // happened with no confirmation at all.
   const handleDelete = () => {
+    if (onDelete) {
+      onDelete(task)
+      return
+    }
     deleteTask(task.id)
     onClose?.()
   }

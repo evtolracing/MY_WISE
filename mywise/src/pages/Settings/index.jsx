@@ -8,7 +8,7 @@ import {
 import {
   PersonRounded, NotificationsRounded, PaletteRounded,
   SecurityRounded, AutoAwesomeRounded, LogoutRounded,
-  CameraAltRounded, DeleteForeverRounded,
+  CameraAltRounded, DeleteForeverRounded, CreditCardRounded,
 } from '@mui/icons-material'
 import { motion } from 'framer-motion'
 import { tokens } from '@/theme'
@@ -18,6 +18,8 @@ import { auth } from '@/lib/supabase'
 import { toast } from '@/components/common/WiseToaster'
 import { SpringCard } from '@/components/common/SpringAnimations'
 import { useStaggerAnimation } from '@/lib/gsap'
+import BillingPanel from '@/components/billing/BillingPanel'
+import { ThemeModeSelect } from '@/components/common/ThemeToggle'
 
 const TIMEZONES = [
   'America/New_York', 'America/Chicago', 'America/Denver', 'America/Los_Angeles',
@@ -122,6 +124,16 @@ export default function SettingsPage() {
       <Typography sx={{ fontFamily: '"Instrument Serif", serif', fontSize: '2rem', color: tokens.text.primary, mb: 3.5 }}>
         Settings
       </Typography>
+
+      {/* ── Plan & billing ─────────────────────────────────────────────────── */}
+      <SettingsSection icon={CreditCardRounded} title="Plan & billing">
+        <BillingPanel />
+      </SettingsSection>
+
+      {/* ── Appearance ─────────────────────────────────────────────────────── */}
+      <SettingsSection icon={PaletteRounded} title="Appearance">
+        <ThemeModeSelect />
+      </SettingsSection>
 
       {/* ── Profile ────────────────────────────────────────────────────────── */}
       <SettingsSection icon={PersonRounded} title="Profile">
