@@ -1,16 +1,14 @@
-import { useState, useEffect } from 'react'
+import { useState } from 'react'
 import {
   Box, TextField, Button, Typography, Chip,
-  ToggleButton, ToggleButtonGroup, alpha, IconButton,
+  ToggleButton, ToggleButtonGroup, alpha,
   CircularProgress,
 } from '@mui/material'
 import {
-  FlagRounded, CalendarTodayRounded, LabelRounded,
-  AutoAwesomeRounded, AddRounded, CloseRounded,
+  CalendarTodayRounded,
   TimerRounded, ScheduleRounded,
 } from '@mui/icons-material'
 import { tokens } from '@/theme'
-import { useGoals } from '@/hooks/useGoals'
 
 const PRIORITIES = [
   { value: 'low',    label: 'Low',    color: tokens.text.muted      },

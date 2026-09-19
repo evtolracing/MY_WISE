@@ -16,10 +16,10 @@
 import { useState, useEffect, useRef } from 'react'
 import {
   Box, Typography, Paper, Stack, Button, ToggleButtonGroup, ToggleButton,
-  TextField, IconButton, alpha, Tooltip,
+  TextField, alpha, Tooltip,
 } from '@mui/material'
 import {
-  PlayArrowRounded, PauseRounded, StopRounded, SelfImprovementRounded,
+  PlayArrowRounded, PauseRounded, StopRounded,
 } from '@mui/icons-material'
 import { tokens } from '@/theme'
 import { JourneyHeading, Eyebrow, SERIF } from './Scripture'

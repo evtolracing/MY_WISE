@@ -13,7 +13,7 @@
 import { useState } from 'react'
 import {
   Box, Typography, Dialog, DialogContent, Stack, Button, TextField,
-  IconButton, LinearProgress, alpha, Fade, Tooltip,
+  IconButton, LinearProgress, alpha, Fade,
 } from '@mui/material'
 import { CloseRounded, ArrowForwardRounded, CheckRounded } from '@mui/icons-material'
 import { tokens } from '@/theme'

@@ -8,7 +8,6 @@ import {
   useSensors,
   closestCorners,
   pointerWithin,
-  rectIntersection,
   defaultDropAnimationSideEffects,
   useDroppable,
 } from '@dnd-kit/core'
@@ -20,7 +19,7 @@ import {
 } from '@dnd-kit/sortable'
 import { CSS } from '@dnd-kit/utilities'
 import {
-  Box, Typography, Card, Chip, alpha, IconButton,
+  Box, Typography, Chip, alpha, IconButton,
 } from '@mui/material'
 import {
   DragIndicatorRounded, FiberManualRecordRounded,

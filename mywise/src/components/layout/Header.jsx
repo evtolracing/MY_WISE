@@ -1,14 +1,11 @@
-import { useState } from 'react'
 import {
   Box, Typography, IconButton, Tooltip, Badge,
-  InputBase, Avatar, Chip, alpha,
+  alpha,
 } from '@mui/material'
 import {
-  SearchRounded, NotificationsRounded, KeyboardCommandKeyRounded,
-  WbSunnyRounded, NightsStayRounded, MenuRounded,
+  NotificationsRounded,
 } from '@mui/icons-material'
 import { motion } from 'framer-motion'
-import { useAuthStore } from '@/store/auth'
 import { useUIStore } from '@/store/ui'
 import { tokens } from '@/theme'
 import { format } from 'date-fns'
@@ -17,26 +14,13 @@ import WiseActionBar from '../wise/WiseActionBar'
 import ThemeToggle from '@/components/common/ThemeToggle'
 
 export default function Header() {
-  const { user, profile } = useAuthStore()
   const {
     pageTitle,
-    sidebarCollapsed,
-    toggleSidebar,
     notificationsOpen,
     toggleNotifications,
-    toggleCommandPalette,
   } = useUIStore()
 
-  const [searchFocused, setSearchFocused] = useState(false)
   const now = new Date()
-  const greeting = getGreeting()
-
-  function getGreeting() {
-    const h = now.getHours()
-    if (h < 12) return 'Good morning'
-    if (h < 17) return 'Good afternoon'
-    return 'Good evening'
-  }
 
   return (
     <>

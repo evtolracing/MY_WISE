@@ -7,12 +7,11 @@ import {
 import {
   SearchRounded, AddRounded, ViewListRounded, ViewKanbanRounded,
   CalendarTodayRounded, CheckCircleOutlineRounded,
-  RadioButtonUncheckedRounded, FilterListRounded,
+  RadioButtonUncheckedRounded,
   PauseCircleOutlineRounded, PlayArrowRounded,
   ScheduleRounded,
 } from '@mui/icons-material'
 import { format, isPast, isToday } from 'date-fns'
-import { motion } from 'framer-motion'
 import { tokens } from '@/theme'
 
 // Parse date-only string as local midnight (not UTC)
@@ -37,7 +36,7 @@ import ConfirmDialog from '@/components/common/ConfirmDialog'
 import BulkActionBar from '@/components/tasks/BulkActionBar'
 import {
   toggleId, selectRange, selectAll, clearSelection, pruneSelection,
-  selectionState, idsNeeding, countLabel,
+  idsNeeding, countLabel,
 } from '@/lib/selection'
 import { WiseDrawer } from '@/components/common/WiseDrawer'
 import AnimatedList from '@/components/common/AnimatedList'
@@ -295,7 +294,6 @@ export default function TasksPage() {
   const [selectedTask, setSelectedTask] = useAtom(selectedTaskAtom)
   const [drawerOpen, setDrawerOpen]   = useAtom(taskDrawerOpenAtom)
   const [drawerMode, setDrawerMode]   = useState('detail') // 'detail' | 'create' | 'edit'
-  const [creating, setCreating]       = useState(false)
   // Task queued for deletion, awaiting confirmation. Deleting is a hard
   // DELETE that cascades to subtasks and notes, with no undo anywhere.
   const [pendingDelete, setPendingDelete] = useState(null)
@@ -305,7 +303,7 @@ export default function TasksPage() {
   const [anchor, setAnchor]     = useState(null)
   const [bulkConfirm, setBulkConfirm] = useState(false)
 
-  const { tasks, isLoading, isFetching, createTask, updateTask, toggleTask, moveTask, delayTask, deleteTask,
+  const { tasks, isLoading, createTask, updateTask, toggleTask, moveTask, delayTask, deleteTask,
           bulkUpdate, bulkDelete, isBulkBusy } = useTasks(filters)
 
   // Run stagger animation after tasks finish loading (not on mount when nothing is rendered)
@@ -327,13 +325,13 @@ export default function TasksPage() {
     setSelectedTask(task)
     setDrawerMode('detail')
     setDrawerOpen(true)
-  }, [])
+  }, [setSelectedTask, setDrawerOpen])
 
   const openEdit = useCallback((task) => {
     setSelectedTask(task)
     setDrawerMode('edit')
     setDrawerOpen(true)
-  }, [])
+  }, [setSelectedTask, setDrawerOpen])
 
   // ── Selection ───────────────────────────────────────────────────────────
   const orderedIds = useMemo(() => tasks.map((t) => t.id), [tasks])

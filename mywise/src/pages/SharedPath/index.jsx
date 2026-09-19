@@ -9,7 +9,7 @@
 
 import { useEffect, useState } from 'react'
 import { useParams, Link } from 'react-router-dom'
-import { Box, Typography, Stack, Button, CircularProgress, alpha } from '@mui/material'
+import { Box, Typography, Stack, Button, CircularProgress } from '@mui/material'
 import { SelfImprovementRounded } from '@mui/icons-material'
 import { supabase } from '@/lib/supabase'
 import { tokens } from '@/theme'

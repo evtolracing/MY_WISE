@@ -17,12 +17,11 @@ import {
   Menu, MenuItem,
 } from '@mui/material'
 import {
-  SelfImprovementRounded, CheckRounded, AddRounded, MenuBookRounded,
+  SelfImprovementRounded, CheckRounded, AddRounded,
   PauseRounded, PlayArrowRounded, DeleteOutlineRounded, AutoAwesomeRounded,
   IosShareRounded,
 } from '@mui/icons-material'
 import { tokens } from '@/theme'
-import { JourneyHeading, Eyebrow } from './Scripture'
 import Scripture from './Scripture'
 import { usePathSharing, shareUrl } from '@/hooks/usePractice'
 import {

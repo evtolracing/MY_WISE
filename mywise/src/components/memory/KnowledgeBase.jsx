@@ -346,7 +346,7 @@ function SourceRow({ source, job, fileActions, onDelete }) {
   )
 }
 
-function ImportDialog({ open, onClose, actions, plan }) {
+function ImportDialog({ open, onClose, actions, plan: _plan }) {
   const [form, setForm] = useState({
     title: '', text: '', tradition: '', kind: 'scripture', edition: '', license_note: '',
   })

@@ -13,7 +13,7 @@
 
 import { useState } from 'react'
 import {
-  Box, Typography, Stack, Tabs, Tab, Badge, useMediaQuery, useTheme,
+  Box, Stack, Tabs, Tab, Badge, useMediaQuery, useTheme,
 } from '@mui/material'
 import { SelfImprovementRounded } from '@mui/icons-material'
 import { tokens } from '@/theme'
@@ -94,7 +94,7 @@ export default function JourneyPage() {
           '& .MuiTabs-indicator': { backgroundColor: C.accent, height: 1.5 },
         }}
       >
-        {TABS.map(([label], i) => (
+        {TABS.map(([label], _i) => (
           <Tab
             key={label}
             label={

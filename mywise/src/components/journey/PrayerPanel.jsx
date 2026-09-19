@@ -15,7 +15,7 @@ import {
 } from '@mui/material'
 import {
   AddRounded, CheckRounded, FavoriteRounded, DeleteOutlineRounded,
-  AutoAwesomeRounded, OpenInFullRounded,
+  AutoAwesomeRounded,
 } from '@mui/icons-material'
 import { tokens } from '@/theme'
 import { JourneyHeading, Eyebrow } from './Scripture'

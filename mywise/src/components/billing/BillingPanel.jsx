@@ -26,7 +26,7 @@ function formatDate(value) {
 }
 
 export default function BillingPanel() {
-  const { plan, isPro, isUnlimited, isMetered, isForeverPass, isPastDue, isLoading } = useEntitlement()
+  const { plan, isPro, isMetered, isForeverPass, isPastDue, isLoading } = useEntitlement()
   const { subscription } = useSubscription()
   const { refresh: refreshCredits } = useCredits()
   const {

@@ -18,7 +18,7 @@
 import { useMemo, useState } from 'react'
 import {
   Box, Typography, Paper, Stack, Tooltip, Switch, FormControlLabel, alpha,
-  ToggleButtonGroup, ToggleButton, TextField, Button,
+  ToggleButtonGroup, ToggleButton, TextField,
 } from '@mui/material'
 import { tokens } from '@/theme'
 import { JourneyHeading, Eyebrow } from './Scripture'
@@ -111,7 +111,7 @@ function buildWeeks(days, entries) {
 
 export default function Rhythm() {
   const { settings, calendar, save } = useRhythm()
-  const entries = calendar.data ?? []
+  const entries = useMemo(() => calendar.data ?? [], [calendar.data])
 
   const weeks = useMemo(() => buildWeeks(DAYS_SHOWN, entries), [entries])
 
