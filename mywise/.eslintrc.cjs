@@ -16,7 +16,7 @@ module.exports = {
     ecmaVersion: 'latest',
     sourceType: 'module',
   },
-  plugins: ['react-refresh'],
+  plugins: ['react-refresh', 'unused-imports'],
   settings: {
     react: {
       version: 'detect',
@@ -28,7 +28,16 @@ module.exports = {
       { allowConstantExport: true },
     ],
     'react/prop-types': 'off',
-    'no-unused-vars': ['warn', { argsIgnorePattern: '^_', varsIgnorePattern: '^_' }],
+    // Unused *imports* are reported by the auto-fixable rule below, so
+    // `npm run lint:fix` can strip them without a human editing the file.
+    'no-unused-vars': 'off',
+    'unused-imports/no-unused-imports': 'warn',
+    'unused-imports/no-unused-vars': ['warn', {
+      vars: 'all',
+      varsIgnorePattern: '^_',
+      args: 'after-used',
+      argsIgnorePattern: '^_',
+    }],
     'no-console': ['warn', { allow: ['warn', 'error'] }],
     // `while (true) { ... if (done) break }` is the normal shape of a stream
     // reader loop, not an accidental infinite loop.

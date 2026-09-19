@@ -1,0 +1,28 @@
+#!/bin/sh
+#
+# Blocks commits that would fail the CI lint job.
+#
+# This repo is edited by more than one agent/session at a time, and whole-file
+# rewrites keep reintroducing unused imports, duplicate object keys and other
+# issues that only surface when CI runs. ESLint repairs what it can, the
+# repaired files are re-staged, and anything left over aborts the commit.
+
+set -e
+
+root=$(git rev-parse --show-toplevel)
+
+staged=$(git diff --cached --name-only --diff-filter=ACM | grep -E '^mywise/src/.*\.(js|jsx)$' || true)
+[ -z "$staged" ] && exit 0
+
+cd "$root/mywise"
+npm run --silent lint:fix || true
+
+cd "$root"
+echo "$staged" | xargs git add --
+
+cd "$root/mywise"
+if ! npm run --silent lint; then
+  echo ""
+  echo "pre-commit: lint failed. Fix the problems above, or commit with --no-verify to bypass."
+  exit 1
+fi
