@@ -11,16 +11,22 @@ import { useState } from 'react'
 import {
   Box, Typography, Paper, Stack, Button, Chip, TextField, Dialog, DialogTitle,
   DialogContent, DialogActions, IconButton, Tooltip, MenuItem, Select,
-  CircularProgress, alpha, LinearProgress, InputAdornment,
+  CircularProgress, alpha, LinearProgress, InputAdornment, Tabs, Tab,
 } from '@mui/material'
 import {
   MenuBookRounded, AddRounded, SearchRounded, DeleteOutlineRounded,
   CheckCircleRounded, ErrorOutlineRounded, HourglassEmptyRounded, InfoOutlined,
+  RefreshRounded, DownloadRounded, SyncRounded,
 } from '@mui/icons-material'
 import { tokens } from '@/theme'
 import { useKnowledgeSources, useKnowledgeActions } from '@/hooks/useJourney'
+import {
+  useLiveJobsBySource, useKnowledgeFileActions, describeJob, jobProgress,
+} from '@/hooks/useKnowledgeUpload'
 import { useEntitlement } from '@/hooks/useBilling'
 import ConfirmDialog from '@/components/common/ConfirmDialog'
+import KnowledgeUpload from './KnowledgeUpload'
+import KnowledgeLink, { SourceLink } from './KnowledgeLink'
 
 const C = {
   get border() { return tokens.border.default },
@@ -52,6 +58,8 @@ const PUBLIC_DOMAIN_HINT =
 export default function KnowledgeBase() {
   const { data: sources = [], isLoading } = useKnowledgeSources()
   const actions = useKnowledgeActions()
+  const liveJobs = useLiveJobsBySource()
+  const fileActions = useKnowledgeFileActions()
   const { plan } = useEntitlement()
 
   const [importOpen, setImportOpen] = useState(false)
@@ -175,16 +183,21 @@ export default function KnowledgeBase() {
           </Typography>
           <Typography sx={{ fontSize: '0.84rem', color: C.muted, lineHeight: 1.7,
                             maxWidth: 440, mx: 'auto' }}>
-            Paste in a translation, a book of prayers, a teacher’s writings — anything you
-            want WISE to answer from. Until then it will tell you it has nothing to quote
+            Upload a translation, link a commentary, paste a psalm — anything you want
+            WISE to answer from. Until then it will tell you it has nothing to quote
             rather than guessing.
           </Typography>
         </Paper>
       ) : (
         <Stack spacing={1.25}>
           {sources.map((s) => (
-            <SourceRow key={s.id} source={s}
-              onDelete={() => setConfirm({ id: s.id, title: s.title })} />
+            <SourceRow
+              key={s.id}
+              source={s}
+              job={liveJobs.get(s.id)}
+              fileActions={fileActions}
+              onDelete={() => setConfirm({ id: s.id, title: s.title })}
+            />
           ))}
         </Stack>
       )}
@@ -209,8 +222,9 @@ export default function KnowledgeBase() {
   )
 }
 
-function SourceRow({ source, onDelete }) {
-  const busy = source.status === 'indexing' || source.status === 'pending'
+function SourceRow({ source, job, fileActions, onDelete }) {
+  const busy = ['indexing', 'pending', 'queued', 'parsing'].includes(source.status)
+  const pct = jobProgress(job)
 
   const icon = source.status === 'ready'
     ? <CheckCircleRounded sx={{ fontSize: 17, color: C.good }} />
@@ -233,14 +247,69 @@ function SourceRow({ source, onDelete }) {
             )}
           </Stack>
           <Typography sx={{ fontSize: '0.76rem', color: C.muted }}>
-            {source.chunk_count > 0 && `${source.chunk_count.toLocaleString()} passages`}
-            {source.tradition && ` · ${source.tradition}`}
-            {/* Said plainly, because it changes what the search can do. */}
-            {source.status === 'ready' && (
-              source.embedded ? ' · searchable by meaning' : ' · searchable by words'
-            )}
+            {/* While a job is running its progress is the only number worth
+                showing — chunk_count is still climbing and would read as a
+                total that keeps changing. */}
+            {job && busy
+              ? describeJob(job)
+              : (
+                <>
+                  {source.chunk_count > 0 && `${source.chunk_count.toLocaleString()} passages`}
+                  {source.tradition && ` · ${source.tradition}`}
+                  {/* Said plainly, because it changes what the search can do. */}
+                  {source.status === 'ready' && (
+                    source.embedded ? ' · searchable by meaning' : ' · searchable by words'
+                  )}
+                </>
+              )}
           </Typography>
+          {source.source_url && (
+            <Box sx={{ mt: 0.25 }}>
+              <SourceLink url={source.source_url} />
+              {source.fetched_at && (
+                <Typography component="span" sx={{ fontSize: '0.72rem', color: C.muted, ml: 1 }}>
+                  {/* When it was last read matters for a page that changes —
+                      "searchable by meaning" says nothing about whether it is
+                      still what the site says today. */}
+                  read {new Date(source.fetched_at).toLocaleDateString(undefined,
+                    { day: 'numeric', month: 'short' })}
+                </Typography>
+              )}
+            </Box>
+          )}
         </Box>
+
+        {source.source_origin === 'link' && (
+          <Tooltip title="Fetch this page again and re-index it if it has changed">
+            <span>
+              <IconButton size="small" disabled={busy}
+                onClick={() => fileActions.refresh.mutate(source.id)}>
+                <SyncRounded sx={{ fontSize: 17, color: C.muted }} />
+              </IconButton>
+            </span>
+          </Tooltip>
+        )}
+
+        {source.storage_path && (
+          <>
+            <Tooltip title="Download the file this was built from">
+              <span>
+                <IconButton size="small" disabled={busy}
+                  onClick={() => fileActions.download.mutate(source)}>
+                  <DownloadRounded sx={{ fontSize: 17, color: C.muted }} />
+                </IconButton>
+              </span>
+            </Tooltip>
+            <Tooltip title="Rebuild from the original file">
+              <span>
+                <IconButton size="small" disabled={busy}
+                  onClick={() => fileActions.reindex.mutate(source.id)}>
+                  <RefreshRounded sx={{ fontSize: 17, color: C.muted }} />
+                </IconButton>
+              </span>
+            </Tooltip>
+          </>
+        )}
 
         <Tooltip title="Remove">
           <IconButton size="small" onClick={onDelete} disabled={busy}>
@@ -249,10 +318,26 @@ function SourceRow({ source, onDelete }) {
         </Tooltip>
       </Stack>
 
-      {busy && <LinearProgress sx={{ height: 2 }} />}
+      {busy && (
+        <LinearProgress
+          variant={pct === null ? 'indeterminate' : 'determinate'}
+          value={pct ?? 0}
+          sx={{ height: 2 }}
+        />
+      )}
 
-      {source.error && source.status === 'ready' && (
+      {/* What the parser made of the file, and anything that went partly
+          wrong. Both matter: "why does my PDF only have 3 passages" is
+          otherwise unanswerable. */}
+      {(source.parse_note || source.error) && source.status !== 'failed' && (
         <Typography sx={{ fontSize: '0.75rem', color: C.muted, px: 1.75, pb: 1.5,
+                          lineHeight: 1.6 }}>
+          {[source.parse_note, source.error].filter(Boolean).join(' ')}
+        </Typography>
+      )}
+
+      {source.status === 'failed' && source.error && (
+        <Typography sx={{ fontSize: '0.75rem', color: C.warn, px: 1.75, pb: 1.5,
                           lineHeight: 1.6 }}>
           {source.error}
         </Typography>
@@ -261,11 +346,12 @@ function SourceRow({ source, onDelete }) {
   )
 }
 
-function ImportDialog({ open, onClose, actions, plan: _plan }) {
+function ImportDialog({ open, onClose, actions, plan }) {
   const [form, setForm] = useState({
     title: '', text: '', tradition: '', kind: 'scripture', edition: '', license_note: '',
   })
   const [estimate, setEstimate] = useState(null)
+  const [tab, setTab] = useState('upload')
 
   const set = (k) => (e) => {
     setForm((f) => ({ ...f, [k]: e.target.value }))
@@ -295,8 +381,76 @@ function ImportDialog({ open, onClose, actions, plan: _plan }) {
 
   return (
     <Dialog open={open} onClose={onClose} maxWidth="md" fullWidth>
-      <DialogTitle sx={{ fontSize: '1.05rem' }}>Add a text</DialogTitle>
+      <DialogTitle sx={{ fontSize: '1.05rem', pb: 0 }}>Add a text</DialogTitle>
+
+      {/* Upload first, because it is what most texts arrive as and the only
+          route that handles a whole Bible comfortably. Pasting stays for the
+          psalm someone has on the clipboard. */}
+      <Tabs
+        value={tab} onChange={(_, v) => setTab(v)}
+        sx={{ px: 3, minHeight: 40, '& .MuiTab-root': { textTransform: 'none', minHeight: 40 } }}
+      >
+        <Tab label="Upload files" value="upload" />
+        <Tab label="Add a link" value="link" />
+        <Tab label="Paste text" value="paste" />
+      </Tabs>
+
       <DialogContent>
+        {tab === 'link' ? (
+          <Stack spacing={2.25} sx={{ pt: 1 }}>
+            <Stack direction="row" spacing={2}>
+              <Select size="small" value={form.kind} onChange={set('kind')} sx={{ minWidth: 150 }}>
+                {KINDS.map(([v, l]) => <MenuItem key={v} value={v}>{l}</MenuItem>)}
+              </Select>
+              <TextField
+                label="Tradition (optional)" size="small" fullWidth
+                value={form.tradition} onChange={set('tradition')} placeholder="Christian"
+              />
+            </Stack>
+            <KnowledgeLink
+              meta={{
+                kind: form.kind,
+                tradition: form.tradition || undefined,
+                license_note: form.license_note || undefined,
+              }}
+            />
+          </Stack>
+        ) : tab === 'upload' ? (
+          <Stack spacing={2.25} sx={{ pt: 1 }}>
+            <Stack direction="row" spacing={2}>
+              <Select size="small" value={form.kind} onChange={set('kind')} sx={{ minWidth: 150 }}>
+                {KINDS.map(([v, l]) => <MenuItem key={v} value={v}>{l}</MenuItem>)}
+              </Select>
+              <TextField
+                label="Edition or translation (optional)" size="small" fullWidth
+                value={form.edition} onChange={set('edition')} placeholder="KJV"
+              />
+              <TextField
+                label="Tradition (optional)" size="small" fullWidth
+                value={form.tradition} onChange={set('tradition')} placeholder="Christian"
+              />
+            </Stack>
+
+            {/* These apply to every file in the drop, and each file's title
+                comes from its own name — so a folder of lesson notes does not
+                need naming one by one. */}
+            <KnowledgeUpload
+              meta={{
+                kind: form.kind,
+                edition: form.edition || undefined,
+                tradition: form.tradition || undefined,
+                license_note: form.license_note || undefined,
+              }}
+            />
+
+            <Stack direction="row" spacing={1} alignItems="flex-start">
+              <InfoOutlined sx={{ fontSize: 15, color: C.muted, mt: 0.25 }} />
+              <Typography sx={{ fontSize: '0.78rem', color: C.muted, lineHeight: 1.65 }}>
+                {PUBLIC_DOMAIN_HINT}
+              </Typography>
+            </Stack>
+          </Stack>
+        ) : (
         <Stack spacing={2.25} sx={{ pt: 1 }}>
           <Stack direction="row" spacing={2}>
             <TextField
@@ -364,24 +518,33 @@ function ImportDialog({ open, onClose, actions, plan: _plan }) {
             </Paper>
           )}
         </Stack>
+        )}
       </DialogContent>
       <DialogActions sx={{ px: 3, pb: 2.5 }}>
-        <Button onClick={onClose} sx={{ textTransform: 'none' }}>Cancel</Button>
-        <Button
-          onClick={preview}
-          disabled={!canSubmit || actions.estimate.isPending}
-          sx={{ textTransform: 'none' }}
-        >
-          {actions.estimate.isPending ? 'Checking…' : 'Preview the split'}
+        <Button onClick={onClose} sx={{ textTransform: 'none' }}>
+          {/* An upload keeps running after this closes, so the button must not
+              say Cancel — it would read as "stop the import". */}
+          {tab === 'paste' ? 'Cancel' : 'Done'}
         </Button>
-        <Button
-          variant="contained"
-          onClick={submit}
-          disabled={!canSubmit || actions.importSource.isPending}
-          sx={{ textTransform: 'none' }}
-        >
-          {actions.importSource.isPending ? 'Importing…' : 'Import'}
-        </Button>
+        {tab === 'paste' && (
+          <>
+            <Button
+              onClick={preview}
+              disabled={!canSubmit || actions.estimate.isPending}
+              sx={{ textTransform: 'none' }}
+            >
+              {actions.estimate.isPending ? 'Checking…' : 'Preview the split'}
+            </Button>
+            <Button
+              variant="contained"
+              onClick={submit}
+              disabled={!canSubmit || actions.importSource.isPending}
+              sx={{ textTransform: 'none' }}
+            >
+              {actions.importSource.isPending ? 'Importing…' : 'Import'}
+            </Button>
+          </>
+        )}
       </DialogActions>
     </Dialog>
   )

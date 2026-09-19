@@ -1,13 +1,13 @@
 import { useState } from 'react'
 import {
   Box, Typography, Button, Chip, alpha, IconButton,
-  TextField, CircularProgress, Divider,
+  TextField, CircularProgress, Divider, LinearProgress,
 } from '@mui/material'
 import {
   EditRounded, DeleteRounded, AutoAwesomeRounded,
   CheckCircleOutlineRounded, RadioButtonUncheckedRounded,
   AddRounded, CalendarTodayRounded, TimerRounded,
-  SubdirectoryArrowRightRounded,
+  FlagRounded, SubdirectoryArrowRightRounded,
   PauseCircleOutlineRounded, PlayArrowRounded,
   ScheduleRounded,
 } from '@mui/icons-material'
@@ -28,6 +28,7 @@ import { useTasks, useTask } from '@/hooks/useTasks'
 import { WiseTooltip } from '@/components/common/WiseTooltip'
 import AnimatedList from '@/components/common/AnimatedList'
 import { SpringProgress } from '@/components/common/SpringAnimations'
+import { toast } from '@/lib/toast'
 
 const PRIORITY_COLORS = {
   urgent: tokens.status.error,
@@ -69,9 +70,7 @@ export default function TaskDetail({ taskId, onEdit, onDelete, onClose }) {
   const handleBreakdown = async () => {
     try {
       await breakdownTask({ taskId: task.id, taskTitle: task.title })
-    } catch {
-      // Failure is already surfaced via the mutation's own toast in useTasks.
-    }
+    } catch {}
   }
 
   // Hand deletion up to the page, which owns the confirmation dialog. The

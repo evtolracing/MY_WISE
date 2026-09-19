@@ -1,3 +1,4 @@
+import { useMemo, useRef } from 'react'
 import { useQuery, useMutation, useQueryClient, keepPreviousData } from '@tanstack/react-query'
 import { supabase } from '@/lib/supabase'
 import { useAuthStore } from '@/store/auth'
@@ -343,9 +344,7 @@ export function useTasks(filters) {
           try {
             const ev = JSON.parse(line.slice(6))
             if (ev.type === 'text') full += ev.delta
-          } catch {
-            // A keep-alive or partial SSE chunk; nothing to parse yet.
-          }
+          } catch {}
         }
       }
 

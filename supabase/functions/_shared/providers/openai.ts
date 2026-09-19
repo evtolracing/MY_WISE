@@ -101,16 +101,11 @@ export function convertMessages(messages: Message[], system?: string): OpenAIMes
   return out
 }
 
-// Newer OpenAI reasoning-family models (o1/o3/o4, gpt-6) reject `max_tokens`
-// and require `max_completion_tokens` instead — same meaning, different key.
-const REQUIRES_MAX_COMPLETION_TOKENS = /^(o1|o3|o4|gpt-6)(\D|$)/i
-
 export function buildBody(req: CompletionRequest): Record<string, unknown> {
-  const tokenKey = REQUIRES_MAX_COMPLETION_TOKENS.test(req.model) ? 'max_completion_tokens' : 'max_tokens'
   const body: Record<string, unknown> = {
     model: req.model,
     messages: convertMessages(req.messages, req.system),
-    [tokenKey]: req.maxTokens ?? 4096,
+    max_tokens: req.maxTokens ?? 4096,
     stream: true,
     // Without this, a streamed response reports no usage at all and every
     // call bills as zero tokens.

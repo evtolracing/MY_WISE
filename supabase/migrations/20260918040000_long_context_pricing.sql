@@ -54,10 +54,6 @@ ALTER TABLE model_prices ADD CONSTRAINT long_context_rates_present CHECK (
 -- Frontier tier, and the most expensive model in the registry by some way:
 -- $50/MTok output is twice Opus 5's $25, and at long context it is three
 -- times. Worth knowing before pointing a surface at it.
---
--- provider_id is 'openai-responses', not 'openai': this model rejects
--- function tools on /v1/chat/completions outright, and both chat and agents
--- require tools. See _shared/providers/openai-responses.ts.
 
 INSERT INTO model_prices
   (model, display_name, provider_id, quality_tier, active, price_verified,
@@ -68,7 +64,7 @@ INSERT INTO model_prices
    long_input_micros_per_mtok, long_output_micros_per_mtok,
    long_cache_write_micros_per_mtok, long_cache_read_micros_per_mtok)
 VALUES
-  ('gpt-6-astra', 'GPT-6 Astra', 'openai-responses', 'frontier', TRUE, TRUE,
+  ('gpt-6-astra', 'GPT-6 Astra', 'openai', 'frontier', TRUE, TRUE,
    TRUE, 400000,
    10000000, 50000000,
    12500000, 1000000,
@@ -79,7 +75,6 @@ ON CONFLICT (model) DO UPDATE SET
   display_name                     = EXCLUDED.display_name,
   provider_id                      = EXCLUDED.provider_id,
   quality_tier                     = EXCLUDED.quality_tier,
-  active                           = EXCLUDED.active,
   price_verified                   = TRUE,
   supports_tools                   = TRUE,
   context_window                   = EXCLUDED.context_window,

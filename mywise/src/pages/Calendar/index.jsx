@@ -1,4 +1,4 @@
-import { useState, useCallback, useRef } from 'react'
+import { useState, useCallback, useRef, useMemo } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { useSetAtom } from 'jotai'
 import {
@@ -13,6 +13,10 @@ import {
 import { format, addMonths, subMonths, addWeeks, subWeeks } from 'date-fns'
 import { tokens } from '@/theme'
 import { useEvents } from '@/hooks/useEvents'
+import {
+  readLayers, writeLayers, feedItemRoute, FEED_KINDS,
+} from '@/hooks/useCalendarFeed'
+import CalendarLayers from '@/components/calendar/CalendarLayers'
 import { MonthGrid, WeekGrid, EventDetail } from '@/components/calendar/CalendarGrid'
 import { selectedGoalAtom } from '@/store/atoms'
 import EventForm from '@/components/calendar/EventForm'
@@ -24,6 +28,11 @@ export default function CalendarPage() {
   const navigate = useNavigate()
   const setSelectedGoal = useSetAtom(selectedGoalAtom)
   const lastClickedIdRef = useRef(null)
+
+  // Remembered between visits: someone who turned habits off did not mean
+  // "just for now".
+  const [layers, setLayers] = useState(readLayers)
+  const changeLayers = useCallback((next) => { setLayers(next); writeLayers(next) }, [])
 
   const [viewDate, setViewDate]       = useState(new Date())
   const [viewMode, setViewMode]       = useState('month')
@@ -44,7 +53,17 @@ export default function CalendarPage() {
     events,
     createEvent, updateEvent, deleteEvent,
     syncGoogle, isSyncing,
-  } = useEvents(viewDate, viewMode)
+  } = useEvents(viewDate, viewMode, layers)
+
+  // What each layer is contributing to the month on screen, so the toggle can
+  // say "habits: 84" rather than leaving someone to guess what is crowding it.
+  const layerCounts = useMemo(() => {
+    const counts = {}
+    for (const e of events) {
+      if (FEED_KINDS[e._calType]) counts[e._calType] = (counts[e._calType] ?? 0) + 1
+    }
+    return counts
+  }, [events])
 
   // Navigation
   const goBack = () => {
@@ -81,6 +100,24 @@ export default function CalendarPage() {
   const handleEventClick = useCallback((event) => {
     const isTask = event._calType === 'task'
     const isGoal = event._calType === 'goal'
+
+    // A derived item — a habit, a path step, a review — is not editable here.
+    // Second click takes you to the page that owns it, because a calendar
+    // entry you cannot act on is just a notification.
+    if (event._feed) {
+      if (lastClickedIdRef.current === event.id) {
+        lastClickedIdRef.current = null
+        setPopoverEvent(null)
+        setPopoverAnchor(null)
+        const to = feedItemRoute(event)
+        if (to) navigate(to)
+        return
+      }
+      lastClickedIdRef.current = event.id
+      setPopoverEvent(event)
+      setPopoverAnchor(document.getElementById('calendar-root'))
+      return
+    }
 
     // Second click on same task/goal → open detail drawer
     if (lastClickedIdRef.current === event.id && (isTask || isGoal)) {
@@ -175,6 +212,8 @@ export default function CalendarPage() {
         {/* Controls */}
         <Box sx={{ display: 'flex', gap: 1.5, alignItems: 'center' }}>
           {/* View toggle */}
+          <CalendarLayers layers={layers} onChange={changeLayers} counts={layerCounts} />
+
           <ToggleButtonGroup value={viewMode} exclusive onChange={(_, v) => v && setViewMode(v)} size="small"
             sx={{ '& .MuiToggleButton-root': { border: `1px solid ${tokens.border.default}`, color: tokens.text.muted, px: 1.25, '&.Mui-selected': { bgcolor: alpha(tokens.gold[400], 0.1), color: tokens.gold[400] } } }}>
             <ToggleButton value="month"><Tooltip title="Month"><CalendarViewMonthRounded sx={{ fontSize: 17 }} /></Tooltip></ToggleButton>

@@ -1,6 +1,6 @@
 import { useLocation, useNavigate } from 'react-router-dom'
 import {
-  Box, List, ListItemButton, ListItemIcon,
+  Box, List, ListItem, ListItemButton, ListItemIcon,
   ListItemText, Typography, Divider, Avatar, Tooltip,
   IconButton, Badge, alpha,
 } from '@mui/material'
@@ -9,7 +9,7 @@ import {
   TrackChangesRounded, CalendarMonthRounded, SmartToyRounded,
   AutoStoriesRounded, FitnessCenterRounded, BarChartRounded,
   SelfImprovementRounded,
-  PowerRounded, SettingsRounded,
+  PowerRounded, SettingsRounded, NotificationsRounded,
   ChevronLeftRounded, ChevronRightRounded, LightbulbRounded,
   PsychologyRounded, ShieldRounded,
 } from '@mui/icons-material'
@@ -71,8 +71,8 @@ const SIDEBAR_COLLAPSED_WIDTH = 64
 export default function Sidebar() {
   const location = useLocation()
   const navigate = useNavigate()
-  const { user, profile } = useAuthStore()
-  const { sidebarCollapsed, collapseSidebar } = useUIStore()
+  const { user, profile, signOut } = useAuthStore()
+  const { sidebarCollapsed, collapseSidebar, toggleNotifications } = useUIStore()
   const { isAdmin } = useIsAdmin()
 
   const collapsed = sidebarCollapsed

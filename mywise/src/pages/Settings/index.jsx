@@ -1,8 +1,8 @@
 import { useState, useRef } from 'react'
 import {
   Box, Typography, TextField, Button, Avatar, alpha,
-  Switch, Select, MenuItem, FormControl,
-  InputLabel, Divider, Chip, CircularProgress,
+  Switch, FormControlLabel, Select, MenuItem, FormControl,
+  InputLabel, Divider, Chip, CircularProgress, Slider,
   Grid,
 } from '@mui/material'
 import {
@@ -10,11 +10,13 @@ import {
   SecurityRounded, AutoAwesomeRounded, LogoutRounded,
   CameraAltRounded, DeleteForeverRounded, CreditCardRounded,
 } from '@mui/icons-material'
+import { motion } from 'framer-motion'
 import { tokens } from '@/theme'
 import { useProfile, useNotificationPrefs } from '@/hooks/useProfile'
 import { useAuthStore } from '@/store/auth'
 import { auth } from '@/lib/supabase'
 import { toast } from '@/lib/toast'
+import { SpringCard } from '@/components/common/SpringAnimations'
 import { useStaggerAnimation } from '@/lib/gsap'
 import BillingPanel from '@/components/billing/BillingPanel'
 import { ThemeModeSelect } from '@/components/common/ThemeToggle'

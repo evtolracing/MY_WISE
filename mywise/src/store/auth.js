@@ -33,6 +33,7 @@ export const useAuthStore = create((set, get) => ({
         last_synced:  new Date().toISOString(),
       }, { onConflict: 'user_id,provider' })
       if (error) console.error('[auth] Failed to persist provider tokens:', error)
+      else console.log('[auth] Google provider tokens persisted')
     } catch (err) {
       console.error('[auth] persistProviderTokens error:', err)
     }

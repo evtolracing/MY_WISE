@@ -248,7 +248,11 @@ export function EventPill({ event, onClick }) {
   const color = event.color ?? tokens.gold[400]
   const isTask = event._calType === 'task'
   const isGoal = event._calType === 'goal'
+  // Derived from a habit, a path step, a review… rather than stored as an
+  // event. See useCalendarFeed.
+  const isFeed = Boolean(event._feed)
   const icon   = event._icon ?? null
+  const struck = (isTask && event.status === 'done') || (isFeed && event._done)
 
   return (
     <Box
@@ -260,17 +264,23 @@ export function EventPill({ event, onClick }) {
         cursor: 'pointer', overflow: 'hidden',
         transition: 'background 0.1s',
         '&:hover': { background: alpha(color, 0.25) },
-        // Strikethrough for completed tasks
-        ...(isTask && event.status === 'done' && { opacity: 0.55 }),
+        // Faded once it is done, whether that is a ticked task or a habit
+        // logged for the day.
+        ...(struck && { opacity: 0.55 }),
         // Dashed border for goals
         ...(isGoal && { borderLeftStyle: 'dashed' }),
+        // A dotted edge for something offered rather than scheduled — a "three
+        // times a week" habit with no days chosen. It must not look like an
+        // appointment, because it is not one, and showing it as one would mean
+        // showing someone failing to keep a commitment they never made.
+        ...(isFeed && event._flexible && { borderLeftStyle: 'dotted' }),
       }}
     >
       <Typography sx={{ fontSize: '0.68rem', fontWeight: 500, color: tokens.text.primary, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
         {icon && <Box component="span" sx={{ mr: 0.3 }}>{icon}</Box>}
         {!event.all_day && !isTask && !isGoal && <Box component="span" sx={{ color, mr: 0.4 }}>{format(parseISO(event.start_at), 'H:mm')}</Box>}
         {isTask && !event.all_day && <Box component="span" sx={{ color, mr: 0.4 }}>{format(parseISO(event.start_at), 'H:mm')}</Box>}
-        <Box component="span" sx={isTask && event.status === 'done' ? { textDecoration: 'line-through' } : undefined}>
+        <Box component="span" sx={struck ? { textDecoration: 'line-through' } : undefined}>
           {event.title}
         </Box>
       </Typography>
@@ -279,12 +289,30 @@ export function EventPill({ event, onClick }) {
 }
 
 // ─── Event detail popover content ────────────────────────────────────────────
+const FEED_LABEL = {
+  habit:     '⚡ Habit',
+  path_step: '🕊 Path',
+  mission:   '✦ Mission',
+  reminder:  '🔔 Reminder',
+  review:    '🔁 Review',
+  reading:   '📖 Reading plan',
+  rhythm:    '🕯 Rhythm',
+  prayer:    '🙏 Prayer list',
+}
+
 export function EventDetail({ event, onEdit, onDelete, onOpenItem }) {
   if (!event) return null
   const color = event.color ?? tokens.gold[400]
   const isTask = event._calType === 'task'
   const isGoal = event._calType === 'goal'
-  const isEvent = !isTask && !isGoal
+  const isFeed = Boolean(event._feed)
+
+  // `isEvent` used to mean "not a task and not a goal", which was fine while
+  // those were the only two derived kinds. It is not fine now: a habit would
+  // have fallen through to here and been offered an Edit and a DELETE, and
+  // that delete runs against the events table — so it would have quietly
+  // deleted nothing while telling the person it had worked.
+  const isEvent = !isTask && !isGoal && !isFeed
 
   const start = parseISO(event.start_at)
   const end   = parseISO(event.end_at)
@@ -295,15 +323,26 @@ export function EventDetail({ event, onEdit, onDelete, onOpenItem }) {
       <Box sx={{ height: 4, background: `linear-gradient(90deg, ${color}, ${alpha(color, 0.3)})`, borderRadius: '2px', mb: 2 }} />
 
       {/* Type badge */}
-      {(isTask || isGoal) && (
+      {(isTask || isGoal || isFeed) && (
         <Box sx={{ mb: 1 }}>
           <Box component="span" sx={{
             fontSize: '0.65rem', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.06em',
             px: 0.75, py: 0.25, borderRadius: '4px',
             background: alpha(color, 0.15), color,
           }}>
-            {isTask ? `☑️ Task · ${event.priority ?? 'medium'}` : '🎯 Goal'}
+            {isFeed
+              ? FEED_LABEL[event._calType] ?? event._calType
+              : isTask ? `☑️ Task · ${event.priority ?? 'medium'}` : '🎯 Goal'}
           </Box>
+          {event._done && (
+            <Box component="span" sx={{
+              ml: 0.75, fontSize: '0.65rem', fontWeight: 700, textTransform: 'uppercase',
+              letterSpacing: '0.06em', px: 0.75, py: 0.25, borderRadius: '4px',
+              background: alpha('#3EBA7C', 0.15), color: '#3EBA7C',
+            }}>
+              done
+            </Box>
+          )}
         </Box>
       )}
 
@@ -342,6 +381,40 @@ export function EventDetail({ event, onEdit, onDelete, onOpenItem }) {
           <Box sx={{ height: 4, borderRadius: 2, bgcolor: alpha(color, 0.15), overflow: 'hidden' }}>
             <Box sx={{ height: '100%', width: `${event.progress}%`, bgcolor: color, borderRadius: 2, transition: 'width 0.3s' }} />
           </Box>
+        </Box>
+      )}
+
+      {/* What it is, in a line — the reading for the day, the passage a mission
+          hangs on, how many times a habit is meant to happen. */}
+      {isFeed && event._subtitle && (
+        <Typography sx={{ fontSize: '0.83rem', color: tokens.text.secondary, pl: 3, mb: 0.75 }}>
+          {event._subtitle}
+        </Typography>
+      )}
+
+      {isFeed && event._flexible && (
+        <Typography sx={{ fontSize: '0.78rem', color: tokens.text.muted, pl: 3, mb: 0.75,
+                          lineHeight: 1.6 }}>
+          {/* Said out loud so a dotted edge is never a mystery. */}
+          Any day this week — no particular days were chosen for it.
+        </Typography>
+      )}
+
+      {isFeed && (
+        <Box sx={{ display: 'flex', gap: 1, mt: 2, alignItems: 'center' }}>
+          <Box
+            onClick={() => onOpenItem?.(event)}
+            sx={{ fontSize: '0.78rem', color: tokens.gold[400], cursor: 'pointer',
+                  fontWeight: 600, '&:hover': { textDecoration: 'underline' } }}
+          >
+            Open
+          </Box>
+          <Typography sx={{ fontSize: '0.74rem', color: tokens.text.muted }}>
+            {/* No Edit, no Delete. This is a view of something that lives
+                elsewhere, and pretending otherwise is how you get a delete
+                button that deletes nothing. */}
+            lives on its own page
+          </Typography>
         </Box>
       )}
 

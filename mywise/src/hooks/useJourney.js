@@ -19,15 +19,23 @@ export function usePaths() {
     queryFn: async () => {
       const { data, error } = await supabase
         .from('spiritual_paths')
-        .select('*, path_steps(*)')
+        // path_shares comes along so the UI can show which paths are publicly
+        // readable. A revocable link you cannot see is not revocable in
+        // practice — the button previously rendered "not shared" on every page
+        // load, however many live links existed.
+        .select('*, path_steps(*), path_shares(token, revoked_at, expires_at, view_count)')
         .order('created_at', { ascending: false })
       if (error) throw error
 
       // Steps come back in whatever order Postgres felt like. A path whose
       // days render 3, 1, 2 is not a journey.
+      const live = (sh) =>
+        !sh.revoked_at && (!sh.expires_at || new Date(sh.expires_at) > new Date())
+
       return (data ?? []).map((p) => ({
         ...p,
         path_steps: [...(p.path_steps ?? [])].sort((a, b) => a.day - b.day),
+        shareToken: (p.path_shares ?? []).find(live)?.token ?? null,
       }))
     },
   })
@@ -232,8 +240,11 @@ export function useKnowledgeActions() {
     mutationFn: (body) => invokeFunction('knowledge-import', body),
     onSuccess: (res) => {
       invalidate()
-      if (res.note) toast.info(res.note)
-      else toast.success(`${res.title} is ready — ${res.chunks} passages.`)
+      // A paste is queued like any upload now, so it is no longer finished when
+      // this returns. Saying "ready" here would be a lie for anything longer
+      // than a psalm, and the job row is what actually reports progress.
+      qc.invalidateQueries({ queryKey: ['knowledge-jobs'] })
+      toast.info(`${res.title} is being indexed — you can close this.`)
     },
     onError: (e) => toast.error(e.message),
   })

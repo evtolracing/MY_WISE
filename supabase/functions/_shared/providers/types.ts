@@ -63,7 +63,7 @@ export interface Usage {
 
 export interface ProviderConfig {
   id: string
-  adapter: 'anthropic' | 'openai' | 'openai-responses'
+  adapter: 'anthropic' | 'openai'
   baseUrl: string
   apiKey: string
   /** Sent as identifying headers where the provider wants them (OpenRouter). */

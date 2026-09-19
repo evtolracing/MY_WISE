@@ -15,10 +15,15 @@ import IntegrationsPage from '@/pages/Integrations'
 import SettingsPage from '@/pages/Settings'
 import MemoryPage from '@/pages/Memory'
 import JourneyPage from '@/pages/Journey'
+import SharedPathPage from '@/pages/SharedPath'
 import AdminPage from '@/pages/Admin'
 import ProtectedRoute from '@/components/common/ProtectedRoute'
 
 export const router = createBrowserRouter([
+  {
+    path: '/shared/:token',
+    element: <SharedPathPage />,
+  },
   {
     path: '/login',
     element: <LoginPage />,

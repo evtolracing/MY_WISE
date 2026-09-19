@@ -1,6 +1,12 @@
 import { Toaster } from 'sonner'
 import { tokens } from '@/theme'
 
+// Backward-compat re-export: `toast` lives in @/lib/toast now (fast-refresh
+// requires this file to export components only), but older imports of
+// `toast` from here keep working instead of silently resolving to undefined.
+// eslint-disable-next-line react-refresh/only-export-components
+export { toast } from '@/lib/toast'
+
 // ─── Styled Sonner Toaster ─────────────────────────────────────────────────
 export function WiseToaster() {
   return (

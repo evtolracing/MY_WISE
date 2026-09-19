@@ -27,7 +27,7 @@ const C = {
   get head()   { return { fontSize: '0.72rem', color: tokens.text.muted, borderColor: tokens.border.default } },
 }
 import {
-  MICROS,
+  MICROS, DEFAULT_STRIPE,
   marginFromMarkup,
   packEconomics, subscriptionEconomics, breakevenPriceMicros,
   retainedMarkup, markupToRetain, minViableRevenueMicros,
@@ -113,10 +113,6 @@ export default function MarginCalculator({ markupPct = 30, allowanceDollars = 24
     const minViable = minViableRevenueMicros(markup, stripe)
 
     return { gross, sub, breakeven, packRows, utilCurve, minViable }
-    // `stripe` is a fresh object literal every render; its primitive fields
-    // (pct, fixedMicros) are already tracked below, so depending on the
-    // object itself would recompute this on every render for no reason.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [markup, priceMicros, allowanceMicros, util, stripe.pct, stripe.fixedMicros, packs])
 
   const underwater = priceMicros > 0 && priceMicros < model.breakeven
@@ -302,7 +298,7 @@ export default function MarginCalculator({ markupPct = 30, allowanceDollars = 24
 
       <Typography sx={{ fontSize: '0.74rem', color: tokens.text.muted, lineHeight: 1.7 }}>
         The engine bills <strong>cost + {markupPct}%</strong> on every call, exactly —
-        that part never varies. <strong>Kept</strong> is what&apos;s left after Stripe,
+        that part never varies. <strong>Kept</strong> is what's left after Stripe,
         still expressed against cost so it compares directly with your rate. The last
         column is the markup to set if you want to retain a true {markupPct}% on a pack
         that size. A pack under{' '}

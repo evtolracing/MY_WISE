@@ -161,7 +161,7 @@ export function UpgradeGate({ feature, label, children, fallback }) {
               {label ?? 'This feature'} is on Pro
             </Typography>
             <Typography sx={{ fontSize: '0.8rem', color: tokens.text.muted, mt: 0.4 }}>
-              Click to see what&apos;s included.
+              Click to see what's included.
             </Typography>
           </Box>
         </motion.div>

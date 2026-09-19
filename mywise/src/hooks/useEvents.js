@@ -1,8 +1,10 @@
+import { useMemo } from 'react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { supabase } from '@/lib/supabase'
 import { useAuthStore } from '@/store/auth'
 import { toast } from '@/lib/toast'
 import { startOfMonth, endOfMonth, startOfWeek, endOfWeek, addMonths, format as fmtDate } from 'date-fns'
+import { useCalendarFeed, DEFAULT_LAYERS } from '@/hooks/useCalendarFeed'
 
 export const eventKeys = {
   all:    ['events'],
@@ -15,6 +17,17 @@ export const CAL_TYPES = {
   event: 'event',
   task:  'task',
   goal:  'goal',
+  // Everything below is DERIVED by the calendar_feed function rather than
+  // stored: a habit's occurrence on a Tuesday is not a row anywhere, it is
+  // the habit plus the Tuesday. See useCalendarFeed.
+  habit:     'habit',
+  path_step: 'path_step',
+  mission:   'mission',
+  reminder:  'reminder',
+  review:    'review',
+  reading:   'reading',
+  rhythm:    'rhythm',
+  prayer:    'prayer',
 }
 
 // Colours used for task / goal pills when no life-area colour exists
@@ -126,7 +139,7 @@ function goalToCalItem(g) {
 }
 
 // ─── useEvents ────────────────────────────────────────────────────────────────
-export function useEvents(viewDate = new Date(), viewMode = 'month') {
+export function useEvents(viewDate = new Date(), viewMode = 'month', layers = DEFAULT_LAYERS) {
   const { user } = useAuthStore()
   const qc = useQueryClient()
 
@@ -160,6 +173,12 @@ export function useEvents(viewDate = new Date(), viewMode = 'month') {
     staleTime: 60_000,
     placeholderData: (prev) => prev,
   })
+
+  // Habits, path steps, missions, reminders, reviews, reading plans, the
+  // rhythm and the prayer list — one call for the lot. Kept as a separate
+  // query rather than folded into the one above so that toggling a layer, or
+  // a habit being ticked off, refreshes only what changed.
+  const feed = useCalendarFeed(rangeStart, rangeEnd, layers)
 
   // ── Create event ────────────────────────────────────────────────────────
   const createEvent = useMutation({
@@ -278,9 +297,27 @@ export function useEvents(viewDate = new Date(), viewMode = 'month') {
     },
   })
 
+  // Merged and re-sorted, so a 6:30 rhythm sits above an all-day habit on the
+  // same square rather than wherever the two queries happened to return.
+  const events = useMemo(() => {
+    const merged = [...(query.data ?? []), ...feed.items]
+    return merged.sort((a, b) => {
+      const byTime = new Date(a.start_at) - new Date(b.start_at)
+      if (byTime !== 0) return byTime
+      // Same moment: timed things before all-day ones, because a 6:30 sit is a
+      // point in the day and a habit is the whole of it.
+      if (a.all_day !== b.all_day) return a.all_day ? 1 : -1
+      return 0
+    })
+  }, [query.data, feed.items])
+
   return {
-    events:      query.data ?? [],
+    events,
+    // Only the stored half gates the spinner. The derived half arriving a
+    // moment later should not blank a calendar that already has the month on
+    // it — nothing is more irritating than a view that flickers as you page.
     isLoading:   query.isLoading,
+    feedLoading: feed.isLoading,
     rangeStart,
     rangeEnd,
     createEvent: createEvent.mutate,

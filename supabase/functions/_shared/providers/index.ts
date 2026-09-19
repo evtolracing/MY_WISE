@@ -8,7 +8,6 @@
 import { type Adapter, type ProviderConfig } from './types.ts'
 import { anthropicAdapter } from './anthropic.ts'
 import { openaiAdapter } from './openai.ts'
-import { openaiResponsesAdapter } from './openai-responses.ts'
 // The allowlist lives in its own file so it can be tested without a Deno
 // runtime. See secrets.ts for why a database row does not get to name any
 // environment variable it likes.
@@ -17,7 +16,6 @@ import { isAllowedSecretName } from './secrets.ts'
 export * from './types.ts'
 export { anthropicAdapter } from './anthropic.ts'
 export { openaiAdapter, convertMessages, convertTools, normaliseUsage } from './openai.ts'
-export { openaiResponsesAdapter } from './openai-responses.ts'
 export { isAllowedSecretName, SECRET_NAME_PATTERN, FORBIDDEN_SECRETS } from './secrets.ts'
 export {
   streamWithFallback, candidateChain, shouldFallBack,
@@ -28,7 +26,6 @@ export { collect, collectEvents, usageForBilling } from './collect.ts'
 export const ADAPTERS: Record<string, Adapter> = {
   anthropic: anthropicAdapter,
   openai: openaiAdapter,
-  'openai-responses': openaiResponsesAdapter,
 }
 
 export interface ResolvedModel {
@@ -41,7 +38,6 @@ const DEFAULT_BASE_URLS: Record<string, string> = {
   anthropic: 'https://api.anthropic.com',
   openai: 'https://api.openai.com/v1',
   openrouter: 'https://openrouter.ai/api/v1',
-  'openai-responses': 'https://api.openai.com/v1',
 }
 
 /**
@@ -154,7 +150,7 @@ export async function resolveSurfaceModel(
     adapter,
     config: {
       id: row.provider_id,
-      adapter: row.adapter as 'anthropic' | 'openai' | 'openai-responses',
+      adapter: row.adapter as 'anthropic' | 'openai',
       baseUrl,
       apiKey,
       referer: Deno.env.get('PUBLIC_SITE_URL') ?? undefined,

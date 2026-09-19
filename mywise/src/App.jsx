@@ -3,10 +3,9 @@ import { ThemeProvider, CssBaseline } from '@mui/material'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { ReactQueryDevtools } from '@tanstack/react-query-devtools'
 import { Provider as JotaiProvider } from 'jotai'
-import { useEffect, useMemo, Suspense, lazy } from 'react'
+import { useEffect, useMemo, Suspense, lazy, Component, createContext, useContext } from 'react'
 import { buildTheme } from '@/theme'
 import { useThemeMode } from '@/theme/useThemeMode'
-import { ThemeModeContext } from '@/theme/ThemeModeContext'
 import { router } from '@/router'
 import { useAuthStore } from '@/store/auth'
 import { supabase } from '@/lib/supabase'
@@ -30,7 +29,7 @@ const queryClient = new QueryClient({
 })
 
 function AuthProvider({ children }) {
-  const { setSession, loadProfile } = useAuthStore()
+  const { initialize, setSession, loadProfile } = useAuthStore()
 
   useEffect(() => {
     // Subscribe first, then do the initial getSession.
@@ -66,10 +65,14 @@ function AuthProvider({ children }) {
       subscription.unsubscribe()
       clearTimeout(timeout)
     }
-  }, [loadProfile, setSession])
+  }, [])
 
   return children
 }
+
+/** Lets any component read or change the theme preference. */
+export const ThemeModeContext = createContext(null)
+export const useAppTheme = () => useContext(ThemeModeContext)
 
 export default function App() {
   const mode = useThemeMode()
