@@ -35,8 +35,7 @@ import TaskActionsMenu from '@/components/tasks/TaskActionsMenu'
 import ConfirmDialog from '@/components/common/ConfirmDialog'
 import BulkActionBar from '@/components/tasks/BulkActionBar'
 import {
-  toggleId, selectRange, selectAll, clearSelection, pruneSelection,
-  idsNeeding, countLabel,
+  toggleId, selectRange, selectAll, clearSelection, pruneSelection, idsNeeding, countLabel,
 } from '@/lib/selection'
 import { WiseDrawer } from '@/components/common/WiseDrawer'
 import AnimatedList from '@/components/common/AnimatedList'
@@ -601,7 +600,6 @@ export default function TasksPage() {
             : undefined
         }
         side={isDesktop ? 'right' : 'bottom'}
-        snapPoints={[0.6, 0.95]}
       >
         {drawerMode === 'detail' && selectedTask && (
           <TaskDetail

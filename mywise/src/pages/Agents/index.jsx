@@ -331,7 +331,6 @@ export default function AgentsPage() {
         title={editingAgent ? 'Edit Agent' : 'New Agent'}
         subtitle={editingAgent ? editingAgent.description : 'Build a custom autonomous AI'}
         side={isDesktop ? 'right' : 'bottom'}
-        snapPoints={[0.9, 0.98]}
       >
         <AgentForm
           agent={editingAgent}

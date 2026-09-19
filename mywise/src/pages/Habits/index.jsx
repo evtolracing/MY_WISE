@@ -351,7 +351,6 @@ export default function HabitsPage() {
         onClose={() => { setDrawerOpen(false); setEditing(null) }}
         title={editing ? 'Edit Habit' : 'New Habit'}
         side={typeof window !== 'undefined' && window.innerWidth > 768 ? 'right' : 'bottom'}
-        snapPoints={[0.7, 0.95]}
       >
         <HabitForm
           habit={editing}

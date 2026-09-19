@@ -218,7 +218,6 @@ export default function GoalsPage() {
         title={editingGoal ? 'Edit Goal' : 'New Goal'}
         subtitle={editingGoal ? editingGoal.title : 'Define what you want to achieve'}
         side={typeof window !== 'undefined' && window.innerWidth > 768 ? 'right' : 'bottom'}
-        snapPoints={[0.7, 0.95]}
       >
         <GoalForm
           goal={editingGoal}

@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import {
   Box, Typography, Button, TextField, Chip, alpha,
-  IconButton, InputAdornment, CircularProgress, Slider,
+  IconButton, InputAdornment, CircularProgress, Slider, useMediaQuery,
 } from '@mui/material'
 import {
   AddRounded, SearchRounded, AutoAwesomeRounded,
@@ -100,6 +100,8 @@ function EntryCard({ entry, onEdit, onDelete }) {
 
 // ─── Entry editor ─────────────────────────────────────────────────────────────
 function EntryEditor({ entry, onSave, onCancel, onGeneratePrompt }) {
+  // 600px matches the theme's own phone breakpoint for the 16px input rule.
+  const isPhone = useMediaQuery('(max-width:600px)')
   const [form, setForm] = useState({
     title:   entry?.title   ?? '',
     content: entry?.content ?? '',
@@ -172,10 +174,23 @@ function EntryEditor({ entry, onSave, onCancel, onGeneratePrompt }) {
           minRows={8}
           style={{
             width: '100%', background: 'transparent', border: 'none', outline: 'none',
-            resize: 'none', fontFamily: '"Geist", sans-serif', fontSize: '0.9rem',
+            resize: 'none', fontFamily: '"Geist", sans-serif',
+            // 16px on phones, and not a pixel less.
+            //
+            // iOS Safari zooms the page in when a field under 16px is focused,
+            // and does not zoom back out. The theme has this rule, but only for
+            // MuiInputBase — this is a raw textarea, so it never saw it, and
+            // tapping into the journal left the whole app magnified with the
+            // caret somewhere off-screen. That is what "it doesn't format" was.
+            fontSize: isPhone ? '16px' : '0.9rem',
             lineHeight: 1.75, color: tokens.text.primary,
           }}
-          autoFocus={!entry}
+          // Not on a phone. The sheet is still animating in when this mounts,
+          // and focusing mid-animation opens the keyboard against a moving,
+          // transformed element — iOS then cannot scroll the caret into view
+          // and you get a keyboard over a field you cannot see. On a desktop
+          // there is no keyboard to fight, so it stays.
+          autoFocus={!entry && !isPhone}
         />
       </Box>
 
@@ -325,7 +340,6 @@ export default function JournalPage() {
         onClose={() => { setDrawerOpen(false); setEditing(null) }}
         title={editing ? format(new Date(editing.created_at), 'MMMM d, yyyy') : "New Entry"}
         side={typeof window !== 'undefined' && window.innerWidth > 768 ? 'right' : 'bottom'}
-        snapPoints={[0.85, 0.98]}
       >
         <EntryEditor
           entry={editing}

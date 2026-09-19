@@ -354,7 +354,6 @@ export default function CalendarPage() {
         onClose={() => setDrawerOpen(false)}
         title={editingEvent ? 'Edit Event' : 'New Event'}
         side={isDesktop ? 'right' : 'bottom'}
-        snapPoints={[0.7, 0.95]}
       >
         <EventForm
           event={editingEvent}
@@ -370,7 +369,6 @@ export default function CalendarPage() {
         onClose={() => { setTaskDrawerOpen(false); setTaskDrawerTaskId(null) }}
         title={taskDrawerTitle}
         side={isDesktop ? 'right' : 'bottom'}
-        snapPoints={[0.6, 0.95]}
       >
         {taskDrawerTaskId && (
           <TaskDetail

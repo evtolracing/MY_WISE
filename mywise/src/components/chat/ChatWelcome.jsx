@@ -26,35 +26,53 @@ export default function ChatWelcome({ onPrompt }) {
   return (
     <Box sx={{
       flex: 1, display: 'flex', flexDirection: 'column',
-      alignItems: 'center', justifyContent: 'center',
-      px: 4, py: 6, textAlign: 'center',
+      alignItems: 'center',
+      // flex-start on a phone, deliberately.
+      //
+      // This is about 800px of content in a message area of maybe 500px, and
+      // `justify-content: center` on an overflowing flex column pushes the
+      // content out past BOTH edges — the part above the top cannot be
+      // scrolled back to at all. The greeting was simply unreachable, and what
+      // was left filled the screen. Centring is only safe when it fits.
+      justifyContent: { xs: 'flex-start', md: 'center' },
+      px: { xs: 2, md: 4 },
+      py: { xs: 3, md: 6 },
+      textAlign: 'center',
       maxWidth: 760, mx: 'auto', width: '100%',
     }}>
       {/* WISE logo */}
-      <Box ref={titleRef} sx={{ mb: 4 }}>
+      <Box ref={titleRef} sx={{ mb: { xs: 2.5, md: 4 } }}>
         <motion.div
           animate={{ rotate: [0, 5, -5, 0] }}
           transition={{ duration: 4, repeat: Infinity, ease: 'easeInOut' }}
         >
           <Box sx={{
-            width: 64, height: 64, borderRadius: '18px', mx: 'auto', mb: 2.5,
+            width: { xs: 48, md: 64 }, height: { xs: 48, md: 64 },
+            borderRadius: '18px', mx: 'auto', mb: { xs: 1.5, md: 2.5 },
             background: `linear-gradient(135deg, ${tokens.gold[400]} 0%, ${tokens.gold[300]} 100%)`,
             display: 'flex', alignItems: 'center', justifyContent: 'center',
             boxShadow: `0 0 40px ${tokens.gold.glowStrong}, 0 8px 32px rgba(0,0,0,0.4)`,
           }}>
-            <Typography sx={{ fontFamily: '"Instrument Serif", serif', fontSize: '1.8rem', color: '#0D0D0D', lineHeight: 1 }}>
+            <Typography sx={{ fontFamily: '"Instrument Serif", serif', fontSize: { xs: '1.35rem', md: '1.8rem' }, color: '#0D0D0D', lineHeight: 1 }}>
               W
             </Typography>
           </Box>
         </motion.div>
 
         <Typography sx={{
-          fontFamily: '"Instrument Serif", serif', fontSize: '2rem',
+          fontFamily: '"Instrument Serif", serif',
+          fontSize: { xs: '1.5rem', md: '2rem' },
           fontWeight: 400, color: tokens.text.primary, mb: 0.75,
         }}>
           Good to see you, {name}
         </Typography>
-        <Typography sx={{ fontSize: '0.95rem', color: tokens.text.secondary, maxWidth: 460, mx: 'auto', lineHeight: 1.6 }}>
+        {/* Three lines of preamble is a luxury of a wide screen. On a phone
+            it is the difference between the suggestions fitting and not. */}
+        <Typography sx={{
+          display: { xs: 'none', sm: 'block' },
+          fontSize: '0.95rem', color: tokens.text.secondary,
+          maxWidth: 460, mx: 'auto', lineHeight: 1.6,
+        }}>
           I&apos;m WISE — your personal AI. I know your tasks, goals, and schedule.
           Ask me anything or tell me what to do.
         </Typography>
@@ -62,10 +80,18 @@ export default function ChatWelcome({ onPrompt }) {
 
       {/* Capability cards */}
       <Grid ref={gridRef} container spacing={1.5} sx={{ maxWidth: 660 }}>
-        {CAPABILITIES.map((cap) => {
+        {CAPABILITIES.map((cap, i) => {
           const Icon = cap.icon
           return (
-            <Grid item xs={12} sm={6} key={cap.title} data-cap>
+            <Grid
+              item xs={12} sm={6} key={cap.title} data-cap
+              // Four on a phone, six everywhere else. These are examples, not
+              // a feature list — the fifth and sixth earn nothing and cost a
+              // third of a small screen. Hidden in CSS rather than sliced in
+              // JavaScript so the same markup serves both and nothing reflows
+              // when the window is resized across the breakpoint.
+              sx={{ display: { xs: i < 4 ? 'block' : 'none', sm: 'block' } }}
+            >
               <Box
                 onClick={() => onPrompt?.(cap.desc.replace(/"/g, ''))}
                 sx={{
@@ -93,7 +119,17 @@ export default function ChatWelcome({ onPrompt }) {
                     <Typography sx={{ fontSize: '0.82rem', fontWeight: 600, color: tokens.text.primary, lineHeight: 1.3 }}>
                       {cap.title}
                     </Typography>
-                    <Typography sx={{ fontSize: '0.72rem', color: tokens.text.muted, lineHeight: 1.3, mt: 0.2 }}>
+                    {/* One line on a phone. These example prompts are long
+                        enough to wrap to three lines at phone width, which
+                        triples the height of every card. */}
+                    <Typography sx={{
+                      fontSize: '0.72rem', color: tokens.text.muted,
+                      lineHeight: 1.3, mt: 0.2,
+                      display: '-webkit-box',
+                      WebkitBoxOrient: 'vertical',
+                      WebkitLineClamp: { xs: 1, sm: 'unset' },
+                      overflow: 'hidden',
+                    }}>
                       {cap.desc}
                     </Typography>
                   </Box>

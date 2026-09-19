@@ -4,14 +4,33 @@ import { CloseRounded } from '@mui/icons-material'
 import { tokens } from '@/theme'
 
 // ─── Base WiseDrawer using Vaul ───────────────────────────────────────────────
+// NO SNAP POINTS. This is deliberate, and it fixed a real bug.
+//
+// This drawer used to pass `snapPoints={[0.5, 0.92]}` and `defaultSnap={0.92}`,
+// and every caller passed its own pair. Two things were wrong with that.
+//
+// First, `defaultSnap` is not a vaul prop — not in 0.9.9, not in any version.
+// It was accepted by JSX, ignored by the library, and the sheet opened at the
+// FIRST snap point instead: the Journal editor at 85%, the task form at 60%.
+// Nothing warned, because passing an unknown prop to a component is legal.
+//
+// Second, and worse on a phone: when the keyboard opens, vaul measures the
+// visual viewport and resizes the sheet to fit above it. With snap points in
+// play it takes a different branch — it holds the snap height and applies a
+// negative `bottom` — which fought the maxHeight below. The result was a sheet
+// that did not reflow for the keyboard at all: you could type into the journal
+// and never see what you were typing.
+//
+// Without snap points the sheet sizes to its content up to the cap, and vaul's
+// keyboard handling takes the simple, correct path. Drag-to-resize is not
+// something an edit form needed; being able to see the field you are typing
+// into is.
 export function WiseDrawer({
   open,
   onClose,
   title,
   subtitle,
   children,
-  snapPoints = [0.5, 0.92],
-  defaultSnap = 0.92,
   dismissible = true,
   side = 'bottom',   // 'bottom' | 'right' (right uses custom impl)
 }) {
@@ -32,9 +51,11 @@ export function WiseDrawer({
     <Drawer.Root
       open={open}
       onOpenChange={(o) => !o && onClose?.()}
-      snapPoints={snapPoints}
-      defaultSnap={defaultSnap}
       dismissible={dismissible}
+      // Lets vaul shrink the sheet to sit above the software keyboard. It is
+      // the library default, written out because it is the thing that makes
+      // typing on a phone work and should not be removed by accident.
+      repositionInputs
     >
       <Drawer.Portal>
         {/* Overlay */}
