@@ -1,0 +1,109 @@
+# The phone
+
+Most of this is read on a phone. Until it is wrapped as a real app, that means
+a web app that has to stop behaving like a web page.
+
+## The five invisible fixes
+
+Four of these are only noticed when they are missing, which is why they are
+written down.
+
+**`dvh`, not `vh`.** On mobile Safari `vh` is the height *without* the address
+bar, so a `100vh` shell is permanently taller than the screen and its bottom row
+sits under the browser chrome where nothing can reach it. The shell uses
+`100dvh` with a `vh` fallback.
+
+**16px inputs.** Below 16px, iOS Safari zooms the page in when a field is
+focused and does **not** zoom back out — the person is left in a magnified app
+with no obvious way back. One rule in the theme (`MuiInputBase`, phones only)
+fixes it. Pinch-zoom is deliberately *not* disabled: that is an accessibility
+feature, and removing it to tidy a layout is not a trade worth making.
+
+**`viewport-fit=cover` plus `env(safe-area-inset-*)`.** Without the meta, the
+insets all return zero and iOS letterboxes the app inside the safe area so it
+never reaches the edges of the screen. With it, the app paints edge to edge and
+the header, the tab bar and the page gutters each hold their own clearance from
+the notch and the home indicator. The insets are exposed as `--safe-top`,
+`--safe-bottom`, `--safe-left`, `--safe-right` so components do not each repeat
+the `env()` incantation.
+
+**`overscroll-behavior`.** `none` on the body and `contain` on the scrolling
+pane, so scrolling a list to its end does not rubber-band the whole app and
+reveal the page background behind it.
+
+**44px touch targets.** Apple's minimum, roughly a fingertip. Applied to icon
+buttons, tabs, menu items and list rows on phones only, so a dense desktop
+toolbar is not blown apart.
+
+## Navigation
+
+A bottom tab bar, not a hamburger. A drawer behind a hamburger puts every single
+navigation in the top-left corner — the furthest point on a phone from where a
+thumb rests, and two taps every time.
+
+Four destinations and **More**: Chat, Home, Calendar, Journey. Four rather than
+five because a fifth competing for the same row makes every label too narrow to
+read.
+
+Tasks and Goals are deliberately *not* on the bar. They are where you go once
+you have decided to work; the four that are there are the ones people open
+without deciding anything.
+
+`src/lib/navigation.js` is the single list. The More sheet is derived **by
+subtraction** — add a page and it appears there without anyone remembering to
+put it there. `navConsistency.test.js` reads the sidebar's source and fails if
+the two lists disagree, because a page in the sidebar and not in `navigation.js`
+is unreachable for most of the people using the app, and nothing errors.
+
+## The calendar is a list on a phone
+
+A month grid is seven columns. On 390px that is about 50 pixels a day — enough
+for a number and two coloured slivers. It was tight with events alone; now that
+habits, path steps, readings and reviews are on the calendar it would show a day
+as unreadable stripes with the rest behind "+4 more".
+
+So phones get `AgendaList`: day after day, each entry at a size you can read and
+a height you can hit. The month grid is not worse — it is the right shape for a
+screen with room for it, and it stays on tablet and desktop.
+
+Two details that matter more than they look: **empty days are skipped** (a month
+has twenty-odd days with something on them, and scrolling past ten blank cards
+to reach Thursday is how people stop using a screen), and the view **lands on
+today** rather than the 1st.
+
+## Installable
+
+`manifest.webmanifest` with `display: standalone`, icons at 192/512 plus a
+maskable variant, and an opaque square `apple-touch-icon.png` — iOS ignores the
+manifest for the home-screen icon and puts a black box behind a transparent one.
+
+`apple-mobile-web-app-status-bar-style` is `black-translucent`, which is what
+lets the app paint behind the status bar; the safe-area handling above is what
+makes that survivable. The theme colour is updated by the same inline script
+that sets the palette before first paint, so the status bar matches light and
+dark instead of sitting in a white band.
+
+Three app shortcuts are declared — Ask WISE, Today, Journey — which long-pressing
+the home-screen icon exposes.
+
+This is also most of the work a real wrapper needs later: a wrapper wants a
+manifest, icons, safe areas and a layout that does not assume a mouse.
+
+## Gutters
+
+The desktop's 32px of padding on each side spends 16% of a 390px screen on
+nothing. `components/layout/Page.jsx` is the standard frame — 12px on a phone,
+20 on a tablet, 32 on a desktop, with `max(12px, var(--safe-left))` so landscape
+does not slide text under the notch — and `maxWidth` so long text does not
+stretch to 2,000px on a monitor, which is the opposite problem and just as bad.
+
+Pages can adopt it one at a time; the header, the Calendar toolbar and Journey
+already use the same responsive gutters directly.
+
+## Still to do
+
+- The remaining pages have desktop padding until they adopt `Page`.
+- Admin's tables scroll horizontally on a phone rather than reflowing.
+- No offline support. A service worker caching the shell and the knowledge base
+  would let scripture and today's step open with no signal, and is the obvious
+  next step if this stays a web app for long.

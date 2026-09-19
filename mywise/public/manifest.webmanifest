@@ -1,0 +1,26 @@
+{
+  "name": "MY WISE",
+  "short_name": "WISE",
+  "description": "Your personal AI life assistant — tasks, habits, journal and spiritual practice in one place.",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "display_override": ["standalone", "minimal-ui"],
+  "orientation": "portrait-primary",
+  "background_color": "#080B10",
+  "theme_color": "#080B10",
+  "categories": ["productivity", "lifestyle"],
+  "icons": [
+    { "src": "/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "/icon-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ],
+  "shortcuts": [
+    { "name": "Ask WISE", "short_name": "Chat", "url": "/chat",
+      "icons": [{ "src": "/icon-192.png", "sizes": "192x192" }] },
+    { "name": "Today", "short_name": "Today", "url": "/",
+      "icons": [{ "src": "/icon-192.png", "sizes": "192x192" }] },
+    { "name": "Spiritual Journey", "short_name": "Journey", "url": "/journey",
+      "icons": [{ "src": "/icon-192.png", "sizes": "192x192" }] }
+  ]
+}

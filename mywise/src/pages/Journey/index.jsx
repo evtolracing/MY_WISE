@@ -69,7 +69,13 @@ export default function JourneyPage() {
   }
 
   return (
-    <Box sx={{ maxWidth: 780, mx: 'auto', px: { xs: 2, sm: 3 }, pb: 10 }}>
+    <Box sx={{
+      maxWidth: 780, mx: 'auto',
+      // 12px on a phone, and never under the notch in landscape.
+      px: { xs: 'max(12px, var(--safe-left))', sm: 3 },
+      // Clear of the tab bar as well as the home indicator.
+      pb: { xs: 'calc(32px + var(--bottom-nav))', md: 10 },
+    }}>
       <Stack direction="row" alignItems="center" spacing={1.5} sx={{ mb: 0.5, pt: 1 }}>
         <SelfImprovementRounded sx={{ color: C.accent, fontSize: 26 }} />
         <JourneyHeading size="1.5rem">Spiritual Journey</JourneyHeading>

@@ -2,8 +2,33 @@
 <html lang="en">
   <head>
     <meta charset="UTF-8" />
-    <link rel="icon" type="image/svg+xml" href="/wise-icon.svg" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <link rel="icon" type="image/png" sizes="32x32" href="/favicon-32.png" />
+    <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+    <link rel="manifest" href="/manifest.webmanifest" />
+
+    <!--
+      viewport-fit=cover is what makes env(safe-area-inset-*) return anything
+      other than zero. Without it iOS letterboxes the page inside the safe area
+      and the app never reaches the edges of the screen.
+
+      No maximum-scale or user-scalable=no: pinch-zoom is an accessibility
+      feature, and taking it away to tidy up a layout is not a trade worth
+      making. The 16px input rule in the theme is what stops the unwanted
+      auto-zoom, without disabling the deliberate kind.
+    -->
+    <meta name="viewport"
+          content="width=device-width, initial-scale=1, viewport-fit=cover" />
+
+    <!-- Standalone on iOS, which reads these rather than the manifest.
+         'black-translucent' lets the app paint behind the status bar, which is
+         the whole point of handling safe areas. -->
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+    <meta name="apple-mobile-web-app-title" content="MY WISE" />
+    <!-- Safari turns anything that looks like a phone number into a blue link,
+         including reference numbers and dates. -->
+    <meta name="format-detection" content="telephone=no" />
     <meta name="theme-color" content="#080B10" media="(prefers-color-scheme: dark)" />
     <meta name="theme-color" content="#FAF8F4" media="(prefers-color-scheme: light)" />
     <meta name="description" content="MY WISE — Personal AI Life Assistant" />
@@ -29,6 +54,15 @@
           root.setAttribute('data-theme', resolved);
           root.style.colorScheme = resolved;
           root.style.background = resolved === 'light' ? '#FAF8F4' : '#080B10';
+          // The status bar and the area behind the home indicator take the
+          // theme colour too, or the app sits in a white band at the top.
+          var meta = document.querySelector('meta[name="theme-color"]:not([media])');
+          if (!meta) {
+            meta = document.createElement('meta');
+            meta.setAttribute('name', 'theme-color');
+            document.head.appendChild(meta);
+          }
+          meta.setAttribute('content', resolved === 'light' ? '#FAF8F4' : '#080B10');
         } catch (e) {
           document.documentElement.style.background = '#080B10';
         }

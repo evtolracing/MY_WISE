@@ -1,0 +1,208 @@
+// src/components/layout/BottomNav.jsx
+//
+// The phone's navigation.
+//
+// A sidebar behind a hamburger puts every navigation in the top-left corner,
+// which is the furthest point on a phone from where a thumb rests. That is
+// tolerable on a site people visit and wrong for an app people live in, and
+// this is meant to become an app.
+//
+// Four destinations and a More sheet. Four rather than five because a fifth
+// competing for the same row makes every label too narrow to read, and the
+// list under More is derived by subtraction — add a page to navigation.js and
+// it appears there without anyone remembering to add it.
+
+import { useState } from 'react'
+import { useNavigate, useLocation } from 'react-router-dom'
+import {
+  Box, Paper, Typography, Drawer, List, ListItemButton, ListItemIcon,
+  ListItemText, Divider, alpha,
+} from '@mui/material'
+import {
+  DashboardRounded, ChatRounded, CalendarMonthRounded, SelfImprovementRounded,
+  MoreHorizRounded, TaskAltRounded, TrackChangesRounded, SmartToyRounded,
+  PsychologyRounded, BarChartRounded, AutoStoriesRounded, FitnessCenterRounded,
+  PowerRounded, SettingsRounded, ShieldRounded,
+} from '@mui/icons-material'
+import { tokens } from '@/theme'
+import { phoneTabs, moreGroups, activeKeyForPath } from '@/lib/navigation'
+
+const ICONS = {
+  dashboard: DashboardRounded,
+  chat: ChatRounded,
+  calendar: CalendarMonthRounded,
+  journey: SelfImprovementRounded,
+  tasks: TaskAltRounded,
+  goals: TrackChangesRounded,
+  agents: SmartToyRounded,
+  memory: PsychologyRounded,
+  analytics: BarChartRounded,
+  journal: AutoStoriesRounded,
+  habits: FitnessCenterRounded,
+  integrations: PowerRounded,
+  settings: SettingsRounded,
+  admin: ShieldRounded,
+}
+
+const C = {
+  get border() { return tokens.border.default },
+  get muted() { return tokens.text.muted },
+  get primary() { return tokens.text.primary },
+  get accent() { return tokens.gold[400] },
+  get surface() { return tokens.bg.raised },
+}
+
+export default function BottomNav({ isAdmin = false }) {
+  const navigate = useNavigate()
+  const { pathname } = useLocation()
+  const [moreOpen, setMoreOpen] = useState(false)
+
+  const tabs = phoneTabs()
+  const activeKey = activeKeyForPath(pathname)
+  const onMore = activeKey !== null && !tabs.some((t) => t.key === activeKey)
+
+  const go = (path) => {
+    setMoreOpen(false)
+    navigate(path)
+  }
+
+  return (
+    <>
+      <Paper
+        elevation={0}
+        sx={{
+          position: 'fixed', left: 0, right: 0, bottom: 0, zIndex: 1200,
+          borderRadius: 0,
+          borderTop: `1px solid ${C.border}`,
+          borderLeft: 'none', borderRight: 'none', borderBottom: 'none',
+          background: alpha(C.surface, 0.94),
+          backdropFilter: 'blur(14px)',
+          // The home indicator on a modern iPhone sits over the bottom ~34px.
+          // Without this the last row of buttons is underneath it and the
+          // rightmost one is unreachable.
+          paddingBottom: 'var(--safe-bottom)',
+          display: { xs: 'block', md: 'none' },
+        }}
+      >
+        <Box sx={{ display: 'flex', alignItems: 'stretch', height: 56 }}>
+          {tabs.map((item) => {
+            const Icon = ICONS[item.key] ?? DashboardRounded
+            const active = activeKey === item.key
+            return (
+              <Tab
+                key={item.key}
+                icon={<Icon sx={{ fontSize: 22 }} />}
+                label={item.short}
+                active={active}
+                onClick={() => go(item.path)}
+              />
+            )
+          })}
+          <Tab
+            icon={<MoreHorizRounded sx={{ fontSize: 22 }} />}
+            label="More"
+            active={onMore || moreOpen}
+            onClick={() => setMoreOpen(true)}
+          />
+        </Box>
+      </Paper>
+
+      {/* ── More ────────────────────────────────────────────────────────── */}
+      <Drawer
+        anchor="bottom"
+        open={moreOpen}
+        onClose={() => setMoreOpen(false)}
+        PaperProps={{
+          sx: {
+            borderTopLeftRadius: 16, borderTopRightRadius: 16,
+            maxHeight: '80dvh',
+            paddingBottom: 'var(--safe-bottom)',
+          },
+        }}
+      >
+        {/* The grab handle: it says "this sheet pulls down" without a caption,
+            and people try it before they look for a close button. */}
+        <Box sx={{ display: 'flex', justifyContent: 'center', pt: 1.25, pb: 0.5 }}>
+          <Box sx={{ width: 36, height: 4, borderRadius: 2,
+                     background: alpha(C.muted, 0.4) }} />
+        </Box>
+
+        <List sx={{ pb: 2 }}>
+          {moreGroups({ isAdmin }).map((group, gi) => (
+            <Box key={group.key}>
+              {gi > 0 && <Divider sx={{ my: 0.5 }} />}
+              {group.label && (
+                <Typography sx={{
+                  px: 2.5, pt: 1.25, pb: 0.5, fontSize: '0.7rem', color: C.muted,
+                  textTransform: 'uppercase', letterSpacing: '0.07em',
+                }}>
+                  {group.label}
+                </Typography>
+              )}
+              {group.items.map((item) => {
+                const Icon = ICONS[item.key] ?? DashboardRounded
+                const active = activeKey === item.key
+                return (
+                  <ListItemButton
+                    key={item.key}
+                    onClick={() => go(item.path)}
+                    sx={{
+                      px: 2.5, minHeight: 48,
+                      ...(active && { background: alpha(C.accent, 0.08) }),
+                    }}
+                  >
+                    <ListItemIcon sx={{ minWidth: 38 }}>
+                      <Icon sx={{ fontSize: 20, color: active ? C.accent : C.muted }} />
+                    </ListItemIcon>
+                    <ListItemText
+                      primary={item.label}
+                      primaryTypographyProps={{
+                        fontSize: '0.95rem',
+                        color: active ? C.accent : C.primary,
+                      }}
+                    />
+                  </ListItemButton>
+                )
+              })}
+            </Box>
+          ))}
+        </List>
+      </Drawer>
+    </>
+  )
+}
+
+function Tab({ icon, label, active, onClick }) {
+  return (
+    <Box
+      component="button"
+      onClick={onClick}
+      aria-current={active ? 'page' : undefined}
+      sx={{
+        flex: 1, minWidth: 0,
+        display: 'flex', flexDirection: 'column',
+        alignItems: 'center', justifyContent: 'center', gap: 0.25,
+        border: 'none', background: 'none', cursor: 'pointer',
+        color: active ? C.accent : C.muted,
+        // The whole 56px column is the target, not just the icon. Anything
+        // smaller and the bar feels unreliable in a way people cannot name.
+        py: 0.75,
+        // No tap flash, no long-press text selection: both read as "web page"
+        // rather than "app".
+        WebkitTapHighlightColor: 'transparent',
+        userSelect: 'none',
+        transition: 'color 120ms',
+      }}
+    >
+      {icon}
+      <Typography sx={{
+        fontSize: '0.64rem', fontWeight: active ? 600 : 500,
+        lineHeight: 1, letterSpacing: '0.01em',
+        overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap',
+        maxWidth: '100%',
+      }}>
+        {label}
+      </Typography>
+    </Box>
+  )
+}

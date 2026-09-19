@@ -4,10 +4,12 @@ import { Box } from '@mui/material'
 import { motion, AnimatePresence } from 'framer-motion'
 import Sidebar from './Sidebar'
 import Header from './Header'
+import BottomNav from './BottomNav'
 import ToastContainer from '../common/ToastContainer'
 import CommandPalette from '../common/CommandPalette'
 import FloatingAgentTracker from '../common/FloatingAgentTracker'
 import { useUIStore } from '@/store/ui'
+import { useIsAdmin } from '@/hooks/useBilling'
 
 const PAGE_TITLES = {
   '/':             'Dashboard',
@@ -26,6 +28,9 @@ const PAGE_TITLES = {
 export default function AppShell() {
   const location = useLocation()
   const { setPageTitle } = useUIStore()
+  // Only decides whether Admin appears under More; the edge function
+  // re-checks server-side on every action.
+  const { isAdmin } = useIsAdmin()
 
   useEffect(() => {
     const title = PAGE_TITLES[location.pathname] ?? 'MY WISE'
@@ -37,13 +42,23 @@ export default function AppShell() {
     <Box
       sx={{
         display: 'flex',
-        height: '100vh',
+        // dvh, not vh. On mobile Safari `vh` excludes the address bar, so a
+        // 100vh shell is permanently taller than the screen and its last row
+        // sits under the browser chrome where nothing can reach it.
+        height: ['100vh', '100dvh'],
         overflow: 'hidden',
         background: 'transparent',
+        // The tab bar is fixed, so its height has to be declared here for
+        // scrollable content to stop above it rather than behind it.
+        '--bottom-nav': { xs: 'calc(56px + var(--safe-bottom))', md: '0px' },
       }}
     >
-      {/* Sidebar */}
-      <Sidebar />
+      {/* The sidebar is desktop only. On a phone its 240px is most of the
+          screen, and putting it behind a hamburger would move every
+          navigation to the corner furthest from a thumb. */}
+      <Box sx={{ display: { xs: 'none', md: 'flex' } }}>
+        <Sidebar />
+      </Box>
 
       {/* Main content area */}
       <Box
@@ -63,6 +78,12 @@ export default function AppShell() {
             flex: 1,
             overflow: 'auto',
             position: 'relative',
+            // Clear of the tab bar and the home indicator.
+            pb: { xs: 'var(--bottom-nav)', md: 0 },
+            // A scroll inside the page must not drag the page itself, or iOS
+            // rubber-bands the whole app and shows the background behind it.
+            overscrollBehaviorY: 'contain',
+            WebkitOverflowScrolling: 'touch',
           }}
         >
           <AnimatePresence mode="wait">
@@ -84,6 +105,8 @@ export default function AppShell() {
       <ToastContainer />
       <CommandPalette />
       <FloatingAgentTracker />
+
+      <BottomNav isAdmin={isAdmin} />
     </Box>
   )
 }

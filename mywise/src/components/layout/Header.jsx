@@ -27,11 +27,14 @@ export default function Header() {
       <Box
         component="header"
         sx={{
-          height: 64,
+          // Shorter on a phone, and 12px of gutter rather than 24 — on a
+          // 390px screen the desktop padding spends an eighth of the width on
+          // nothing.
+          minHeight: { xs: 52, md: 64 },
           display: 'flex',
           alignItems: 'center',
-          px: 3,
-          gap: 2,
+          px: { xs: 1.5, md: 3 },
+          gap: { xs: 1, md: 2 },
           background: `${tokens.bg.surface}CC`,
           backdropFilter: 'blur(12px)',
           borderBottom: `1px solid ${tokens.border.subtle}`,
@@ -39,6 +42,12 @@ export default function Header() {
           top: 0,
           zIndex: 100,
           flexShrink: 0,
+          // Standalone on iOS paints behind the status bar, so the header has
+          // to hold its own clearance or the title sits under the clock.
+          pt: 'var(--safe-top)',
+          height: { xs: 'calc(52px + var(--safe-top))', md: 'calc(64px + var(--safe-top))' },
+          pl: { xs: 'max(12px, var(--safe-left))', md: 3 },
+          pr: { xs: 'max(12px, var(--safe-right))', md: 3 },
         }}
       >
         {/* ── Page title + greeting ─────────────────────────── */}
@@ -46,10 +55,12 @@ export default function Header() {
           <Typography
             sx={{
               fontFamily: '"Instrument Serif", serif',
-              fontSize: '1.3rem',
+              fontSize: { xs: '1.1rem', md: '1.3rem' },
               fontWeight: 400,
               color: tokens.text.primary,
               lineHeight: 1,
+              // A long page name must not push the actions off the right edge.
+              overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap',
             }}
           >
             {pageTitle}
@@ -63,7 +74,11 @@ export default function Header() {
         </Box>
 
         {/* ── AI Action Bar ───────────────────────────── */}
-        <WiseActionBar />
+        {/* Desktop only. On a phone Chat is the first tab on the bottom bar,
+            which is closer to a thumb than anything in the header. */}
+        <Box sx={{ display: { xs: 'none', md: 'contents' } }}>
+          <WiseActionBar />
+        </Box>
 
         {/* ── Right actions ─────────────────────────────────── */}
         <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.5 }}>

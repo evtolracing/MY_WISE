@@ -295,7 +295,32 @@ export function buildTheme(mode = 'dark') {
           background: tokens.border.strong,
           borderRadius: '4px',
         },
-        html: { height: '100%' },
+        // ── The phone ────────────────────────────────────────────────────
+        //
+        // Most of this app is read on a phone, and four of the five things
+        // below are invisible until they are missing.
+        ':root': {
+          // The notch, the home indicator, the rounded corners. Exposed as
+          // variables so components can respect them without every one of
+          // them repeating the env() incantation — and so they are 0 on a
+          // desktop rather than needing a media query.
+          '--safe-top': 'env(safe-area-inset-top, 0px)',
+          '--safe-bottom': 'env(safe-area-inset-bottom, 0px)',
+          '--safe-left': 'env(safe-area-inset-left, 0px)',
+          '--safe-right': 'env(safe-area-inset-right, 0px)',
+          // The bottom tab bar's height, so scrollable content can end above
+          // it instead of behind it.
+          '--bottom-nav': '0px',
+        },
+
+        html: {
+          height: '100%',
+          // iOS Safari zooms the whole page when a control smaller than 16px
+          // is focused, and never zooms back out. Fixed at the input instead
+          // (see MuiInputBase below); this stops a stray pinch leaving someone
+          // stranded at 3x with no way back.
+          WebkitTextSizeAdjust: '100%',
+        },
         body: {
           height: '100%',
           background: tokens.bg.base,
@@ -305,8 +330,22 @@ export function buildTheme(mode = 'dark') {
           // scrollbars and a dark autofill background.
           colorScheme: t.meta.mode,
           backgroundAttachment: 'fixed',
+          // Stops the whole page rubber-banding when an inner list is scrolled
+          // to its end — on iOS that bounce reveals the page background behind
+          // the app and looks broken.
+          overscrollBehaviorY: 'none',
         },
-        '#root': { height: '100%', display: 'flex', flexDirection: 'column' },
+        '#root': {
+          // NOT 100vh. On mobile Safari `vh` is the height WITHOUT the address
+          // bar, so a full-height layout is always taller than the screen and
+          // the bottom of the app sits permanently under the browser chrome.
+          // dvh is the live height; the vh line is the fallback for anything
+          // that has not caught up.
+          height: '100%',
+          minHeight: '100dvh',
+          display: 'flex',
+          flexDirection: 'column',
+        },
         '::selection': {
           background: alpha(tokens.gold[400], 0.25),
           color: tokens.text.primary,
@@ -401,6 +440,11 @@ export function buildTheme(mode = 'dark') {
           transition: 'all 0.15s ease',
           '&:hover': {
             backgroundColor: tokens.border.subtle,
+          },
+          // 44px is Apple's minimum touch target, on phones only.
+          '@media (max-width: 600px)': {
+            minWidth: 44,
+            minHeight: 44,
           },
         },
       },
@@ -499,6 +543,59 @@ export function buildTheme(mode = 'dark') {
             '&:hover': {
               backgroundColor: alpha(tokens.gold[400], 0.15),
             },
+          },
+          '@media (max-width: 600px)': { minHeight: 44 },
+        },
+      },
+    },
+
+    // ── MuiInputBase ─────────────────────────────────────────────────────────
+    MuiInputBase: {
+      styleOverrides: {
+        input: {
+          // 16px exactly, on phones only.
+          //
+          // Below 16px, iOS Safari zooms the page in when the field is focused
+          // and does NOT zoom back out afterwards — the person is left looking
+          // at a magnified app with no obvious way back. It is the single most
+          // common reason a web app feels broken on an iPhone, and the fix is
+          // this one line.
+          '@media (max-width: 600px)': {
+            fontSize: '16px',
+          },
+        },
+      },
+    },
+
+    // ── Touch targets ────────────────────────────────────────────────────────
+    // 44px is Apple's minimum and roughly the width of an adult fingertip.
+    // Applied on phones only, so a dense desktop toolbar is not blown apart.
+    MuiTab: {
+      styleOverrides: {
+        root: {
+          '@media (max-width: 600px)': { minHeight: 44 },
+        },
+      },
+    },
+    MuiMenuItem: {
+      styleOverrides: {
+        root: {
+          '@media (max-width: 600px)': { minHeight: 44 },
+        },
+      },
+    },
+
+    // ── MuiDialog ────────────────────────────────────────────────────────────
+    MuiDialog: {
+      styleOverrides: {
+        paper: {
+          // A dialog on a phone should use the screen, not sit in the middle
+          // of it with 32px of wasted margin on each side.
+          '@media (max-width: 600px)': {
+            margin: 8,
+            width: 'calc(100% - 16px)',
+            maxWidth: 'calc(100% - 16px)',
+            maxHeight: 'calc(100dvh - 16px - var(--safe-top) - var(--safe-bottom))',
           },
         },
       },
