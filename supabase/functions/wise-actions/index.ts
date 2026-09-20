@@ -9,7 +9,10 @@
 //
 //   breakdown   — a goal or a milestone, and "what are the actual tasks?"
 //   suggest     — no subject: look at what is going on and leave notes
-//   instruction — free text from the action bar ("plan my week")
+//
+// Both are triggered by a BUTTON, on a subject the person picked, and both
+// produce a proposal to look at rather than a change. That is what this
+// function is for. Free text belongs to `chat`, which can also answer it.
 //
 // WHAT THIS DOES NOT DO: write to `tasks` or `goals`. It returns a PROPOSAL.
 // Nothing enters the person's lists until they have looked at it and pressed
@@ -247,7 +250,16 @@ Deno.serve(async (req) => {
     if (userErr || !user) return json({ error: 'unauthorized' }, 401)
 
     const body = await req.json().catch(() => ({}))
-    const mode: string = body.mode ?? (body.instruction ? 'instruction' : 'breakdown')
+    // 'instruction' was a third mode here: free text from the header bar,
+    // answered with a list of proposed tasks. It is gone. The header bar now
+    // talks to the `chat` function like everything else, which can answer a
+    // question, create a goal or an event, remember the sentence before, and
+    // meters what it spends — none of which this mode could do.
+    //
+    // A `mode: 'instruction'` from an old cached bundle falls through to the
+    // unknown_mode branch and gets a 400 rather than silently doing something
+    // else.
+    const mode: string = body.mode ?? 'breakdown'
 
     // ── Billing, in the order chat does it ───────────────────────────────────
     const admin = serviceClient()
@@ -461,52 +473,6 @@ Deno.serve(async (req) => {
       }
 
       payload = { suggestions: created, scanned: rows.length }
-
-    // ── instruction ──────────────────────────────────────────────────────────
-    } else if (mode === 'instruction') {
-      const instruction = typeof body.instruction === 'string' ? body.instruction.trim() : ''
-      if (!instruction) return json({ error: 'instruction_required' }, 400)
-
-      const [{ data: goals }, { data: openTasks }] = await Promise.all([
-        supabase.from('goals').select('id, title, target_date')
-          .eq('status', 'active').limit(25),
-        supabase.from('tasks').select('title, due_date, status')
-          .not('status', 'in', '("done","cancelled")').limit(50),
-      ])
-
-      const context = [
-        `Today is ${today}.`,
-        goals?.length
-          ? `Active goals:\n${goals.map((g) => `- ${g.title}${g.target_date ? ` (due ${g.target_date})` : ''}`).join('\n')}`
-          : 'No active goals.',
-        openTasks?.length
-          ? `Open tasks:\n${openTasks.map((t) => `- ${t.title}`).join('\n')}`
-          : 'No open tasks.',
-      ].join('\n\n')
-
-      const result = await proposeTasks(
-        admin,
-        chain,
-        SHARED_RULES,
-        `${context}\n\nThe person asked: "${instruction}"\n\nPropose the tasks that answer it.`,
-        maxTokens,
-      )
-      bill(result)
-      if (result.failed) { await settle(); throw result.failed }
-
-      // The shape useWiseActions.js has always expected. It reads
-      // result.goals / tasks / milestones / events and shows a section per
-      // key; only tasks are proposed here, and the empty arrays keep the
-      // existing client working unchanged rather than needing a version check.
-      payload = {
-        result: {
-          summary: result.summary,
-          tasks: result.tasks,
-          goals: [],
-          milestones: [],
-          events: [],
-        },
-      }
 
     } else {
       return json({ error: `unknown_mode: ${mode}` }, 400)

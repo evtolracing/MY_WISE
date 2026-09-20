@@ -7,6 +7,9 @@ import {
 } from '../_shared/providers/index.ts'
 import { collectEvents, usageForBilling } from '../_shared/providers/collect.ts'
 import { createClient } from 'npm:@supabase/supabase-js@2'
+// Lets the scheduler run an agent for somebody who is not signed in, without
+// handing the runner a client that can see every account. See the module.
+import { userScoped } from '../_shared/userScoped.ts'
 import {
   serviceClient,
   accountIdForUser,
@@ -140,13 +143,7 @@ async function executeTool(name, input, supabase) {
       if (!braveKey) {
         return { success: false, error: 'BRAVE_SEARCH_API_KEY not configured.' }
       }
-      // Hoisted so the error handler can close the run out. Without it a run that
-  // throws stays at status 'running' for ever: the row is inserted before the
-  // work starts and only updated on the success path, so the user's history
-  // fills with agents that look like they are still thinking.
-  let runId = null
-
-  try {
+      try {
         const searchUrl = new URL('https://api.search.brave.com/res/v1/web/search')
         searchUrl.searchParams.set('q', input.query)
         searchUrl.searchParams.set('count', '5')
@@ -183,20 +180,88 @@ async function executeTool(name, input, supabase) {
   }
 }
 
+/**
+ * Compare two secrets without leaking their length or contents through timing.
+ *
+ * `a === b` on a shared secret returns as soon as the first byte differs,
+ * which is enough to recover it one byte at a time over enough requests.
+ */
+function timingSafeEqual(a: string, b: string): boolean {
+  if (a.length !== b.length) return false
+  let diff = 0
+  for (let i = 0; i < a.length; i++) diff |= a.charCodeAt(i) ^ b.charCodeAt(i)
+  return diff === 0
+}
+
 Deno.serve(async (req) => {
   if (req.method === 'OPTIONS') return new Response(null, { headers: corsHeaders })
 
-  const authHeader = req.headers.get('Authorization')
-  if (!authHeader) return new Response('Unauthorized', { status: 401 })
-
-  const supabase = createClient(
-    Deno.env.get('SUPABASE_URL')!,
-    Deno.env.get('SUPABASE_ANON_KEY')!,
-    { global: { headers: { Authorization: authHeader } } }
+  // ── Two ways in ──────────────────────────────────────────────────────────
+  //
+  // 1. A person pressing Run Now. Their JWT builds an anon client and
+  //    row-level security does the scoping, which is why not one query below
+  //    says whose tasks it wants. Unchanged.
+  //
+  // 2. The scheduler, at seven in the morning, when nobody is signed in. It
+  //    proves itself with a shared secret held as a function secret — never
+  //    in the database — and names the user it is acting for.
+  //
+  // The second path runs on the service key, which bypasses RLS and can read
+  // every account in the system. It is therefore wrapped in `userScoped`,
+  // which filters every read by user_id and stamps it onto every write, so
+  // the body of this function cannot tell the difference and cannot reach
+  // anybody else's rows.
+  const schedulerSecret = Deno.env.get('AGENT_SCHEDULER_SECRET')
+  const offered = req.headers.get('x-scheduler-secret')
+  const runAsUser = req.headers.get('x-run-as-user')
+  const viaScheduler = Boolean(
+    schedulerSecret && offered && runAsUser && timingSafeEqual(offered, schedulerSecret)
   )
 
-  const { data: { user } } = await supabase.auth.getUser()
+  let supabase: any
+  let user: { id: string } | null = null
+
+  if (viaScheduler) {
+    supabase = userScoped(
+      createClient(
+        Deno.env.get('SUPABASE_URL')!,
+        Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!,
+        { auth: { persistSession: false } },
+      ),
+      runAsUser!,
+    )
+    user = { id: runAsUser! }
+  } else {
+    const authHeader = req.headers.get('Authorization')
+    if (!authHeader) return new Response('Unauthorized', { status: 401 })
+
+    supabase = createClient(
+      Deno.env.get('SUPABASE_URL')!,
+      Deno.env.get('SUPABASE_ANON_KEY')!,
+      { global: { headers: { Authorization: authHeader } } }
+    )
+
+    const { data: { user: authed } } = await supabase.auth.getUser()
+    user = authed
+  }
+
   if (!user) return new Response('Unauthorized', { status: 401 })
+
+  // Hoisted so the error handler can close the run out. Without it a run that
+  // throws stays at status 'running' for ever: the row is inserted before the
+  // work starts and only updated on the success path, so the user's history
+  // fills with agents that look like they are still thinking.
+  //
+  // This declaration had been pasted into executeTool's `search_web` case
+  // instead of here — a mis-landed edit. Everything still PARSED, so nothing
+  // caught it: the assignment below simply referenced a name that did not
+  // exist in this scope, which under module strict mode is a ReferenceError
+  // at run time. It fired after the daily quota had been spent and after the
+  // run row was inserted, and then the error handler threw on the same name
+  // while trying to tidy up. Every single agent run failed, with a red toast
+  // and a run stuck on "Running…" for ever. `deno check` names it in one
+  // line; nothing had ever run it against this function.
+  let runId = null
 
   try {
     const { agentId, triggerData = {} } = await req.json()

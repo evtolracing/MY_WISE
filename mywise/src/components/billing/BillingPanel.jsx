@@ -3,6 +3,7 @@
 // Drops into the Settings page. Shows the current plan, this period's usage
 // against the cap, and the two buttons that go to Stripe.
 
+import { useNavigate } from 'react-router-dom'
 import { useEffect } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import {
@@ -12,7 +13,7 @@ import {
   AutoAwesomeRounded, OpenInNewRounded, WarningAmberRounded,
 } from '@mui/icons-material'
 import { tokens } from '@/theme'
-import { toast } from '@/lib/toast'
+import { toast } from '@/components/common/WiseToaster'
 import { useEntitlement, useSubscription, useCheckout, useCredits } from '@/hooks/useBilling'
 import { UsageMeter, PlanBadge } from '@/components/common/UpgradeGate'
 import CreditsPanel from '@/components/billing/CreditsPanel'
@@ -26,6 +27,7 @@ function formatDate(value) {
 }
 
 export default function BillingPanel() {
+  const navigate = useNavigate()
   const { plan, isPro, isMetered, isForeverPass, isPastDue, isLoading } = useEntitlement()
   const { subscription } = useSubscription()
   const { refresh: refreshCredits } = useCredits()
@@ -159,11 +161,13 @@ export default function BillingPanel() {
             </Button>
             <Button
               variant="outlined"
-              disabled={isStartingCheckout}
-              onClick={() => startCheckout({ plan: 'pro', interval: 'month' })}
+              /* This said "Compare Pro" and went straight to Stripe's
+                 checkout for Pro monthly. A button offering a comparison
+                 should not be the one that takes your card details. */
+              onClick={() => navigate('/plans')}
               sx={{ fontSize: '0.83rem', borderRadius: '10px' }}
             >
-              Compare Pro
+              See all plans
             </Button>
           </>
         )}

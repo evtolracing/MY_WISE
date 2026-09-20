@@ -17,7 +17,11 @@ export default function GoalForm({ goal, onSave, onCancel, loading }) {
     target_date:  goal?.target_date ?? '',
     unit:         goal?.unit        ?? '',
     target_value: goal?.target_value ?? '',
-    milestones:   goal?.milestones?.map((m) => m.title) ?? [],
+    // Objects, not bare titles. The id is what lets Save tell "this one is
+    // gone" from "this one was renamed", and `removed` keeps a struck-through
+    // row on screen so the consequence is visible BEFORE you press Save
+    // rather than after.
+    milestones:   goal?.milestones?.map((m) => ({ id: m.id, title: m.title, completed: m.completed })) ?? [],
     msInput:      '',
   })
 
@@ -25,10 +29,23 @@ export default function GoalForm({ goal, onSave, onCancel, loading }) {
 
   const addMs = () => {
     const t = form.msInput.trim()
-    if (t) { set('milestones', [...form.milestones, t]); set('msInput', '') }
+    if (!t) return
+    set('milestones', [...form.milestones, { title: t }])
+    set('msInput', '')
   }
 
-  const removeMs = (i) => set('milestones', form.milestones.filter((_, idx) => idx !== i))
+  /* A milestone you only just typed disappears. One that already exists is
+     MARKED for removal instead, because deleting it takes any tasks' link to
+     it with it — and because the previous behaviour was to quietly ignore the
+     removal altogether, leaving the milestone in place with no sign that
+     anything had failed. */
+  const removeMs = (i) => set('milestones', form.milestones.flatMap((m, idx) => {
+    if (idx !== i) return [m]
+    if (!m.id) return []
+    return [{ ...m, removed: !m.removed }]
+  }))
+
+  const pendingRemovals = form.milestones.filter((m) => m.removed)
 
   const handleSubmit = () => {
     if (!form.title.trim()) return
@@ -120,13 +137,35 @@ export default function GoalForm({ goal, onSave, onCancel, loading }) {
         </Typography>
         <Box sx={{ display: 'flex', flexDirection: 'column', gap: 0.5, mb: 1 }}>
           {form.milestones.map((ms, i) => (
-            <Box key={i} sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
-              <Box sx={{ width: 6, height: 6, borderRadius: '50%', bgcolor: tokens.gold[400], flexShrink: 0 }} />
-              <Typography sx={{ fontSize: '0.83rem', flex: 1 }}>{ms}</Typography>
-              <Button size="small" onClick={() => removeMs(i)} sx={{ minWidth: 0, color: tokens.text.muted, p: 0.25 }}>✕</Button>
+            <Box key={ms.id ?? `new-${i}`} sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
+              <Box sx={{
+                width: 6, height: 6, borderRadius: '50%', flexShrink: 0,
+                bgcolor: ms.removed ? tokens.text.muted : tokens.gold[400],
+              }} />
+              <Typography sx={{
+                fontSize: '0.83rem', flex: 1,
+                textDecoration: ms.removed ? 'line-through' : 'none',
+                color: ms.removed ? tokens.text.muted : tokens.text.primary,
+              }}>
+                {ms.title}
+              </Typography>
+              <Button
+                size="small"
+                onClick={() => removeMs(i)}
+                sx={{ minWidth: 0, color: ms.removed ? tokens.gold[400] : tokens.text.muted, p: 0.25, fontSize: '0.75rem' }}
+              >
+                {ms.removed ? 'Undo' : '✕'}
+              </Button>
             </Box>
           ))}
         </Box>
+
+        {pendingRemovals.length > 0 && (
+          <Typography sx={{ fontSize: '0.76rem', color: tokens.status.warning, mb: 1 }}>
+            {pendingRemovals.length === 1 ? '1 milestone will be removed' : `${pendingRemovals.length} milestones will be removed`} when you save.
+            {pendingRemovals.some((m) => m.completed) && ' One of them is already ticked, so the goal\u2019s progress will change.'}
+          </Typography>
+        )}
         <Box sx={{ display: 'flex', gap: 1 }}>
           <TextField
             size="small" fullWidth

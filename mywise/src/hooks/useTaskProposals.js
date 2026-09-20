@@ -94,34 +94,14 @@ export function useTaskProposals() {
     }
   }, [user])
 
-  /** The free-text bar in the header. */
-  const runInstruction = useCallback(async (instruction) => {
-    if (!instruction?.trim()) return
-    if (!user) { toast.error('Please sign in first'); return }
-
-    setLoading(true)
-    try {
-      const { result } = await callWiseActions({ mode: 'instruction', instruction: instruction.trim() })
-
-      if (!result?.tasks?.length) {
-        toast.info('WISE did not turn that into any tasks. Try being more specific.')
-        return
-      }
-      setProposal({
-        title: instruction.trim(),
-        summary: result.summary,
-        tasks: result.tasks,
-        goal_id: null,
-        milestone_id: null,
-        origin: ORIGIN.chat,
-      })
-    } catch (err) {
-      console.error('[useTaskProposals] runInstruction', err)
-      toast.error(err.message)
-    } finally {
-      setLoading(false)
-    }
-  }, [user])
+  // `runInstruction` lived here: the header bar's free text, sent to
+  // wise-actions' `instruction` mode, answered with a list of proposed tasks.
+  // Both it and the mode are gone. The bar now talks to the `chat` function,
+  // which can answer a question, create a goal or an event, and remember what
+  // was said a moment ago — none of which a task proposer could do.
+  //
+  // Left here it would have posted `mode: 'instruction'` to a function that
+  // no longer serves it, and surfaced `unknown_mode: instruction` as a toast.
 
   /**
    * Write the kept tasks down.
@@ -171,5 +151,5 @@ export function useTaskProposals() {
     }
   }, [qc])
 
-  return { loading, proposal, setProposal, breakdown, runInstruction, apply, reset }
+  return { loading, proposal, setProposal, breakdown, apply, reset }
 }

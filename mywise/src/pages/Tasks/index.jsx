@@ -35,7 +35,8 @@ import TaskActionsMenu from '@/components/tasks/TaskActionsMenu'
 import ConfirmDialog from '@/components/common/ConfirmDialog'
 import BulkActionBar from '@/components/tasks/BulkActionBar'
 import {
-  toggleId, selectRange, selectAll, clearSelection, pruneSelection, idsNeeding, countLabel,
+  toggleId, selectRange, selectAll, clearSelection, pruneSelection,
+  idsNeeding, countLabel,
 } from '@/lib/selection'
 import { WiseDrawer } from '@/components/common/WiseDrawer'
 import AnimatedList from '@/components/common/AnimatedList'
@@ -45,6 +46,7 @@ import { WiseTooltip } from '@/components/common/WiseTooltip'
 import { useStaggerAnimation } from '@/lib/entrance'
 import DocumentUploadButton from '@/components/documents/DocumentUploadButton'
 import { palette } from '@/lib/palette'
+import { useOpenOnArrival } from '@/hooks/useOpenOnArrival'
 
 const PRIORITY_COLORS = palette(() => ({
   urgent: tokens.status.error,
@@ -320,6 +322,9 @@ export default function TasksPage() {
   const completionPct = stats.total > 0 ? Math.round((stats.done / stats.total) * 100) : 0
 
   const openCreate = () => { setDrawerMode('create'); setDrawerOpen(true) }
+
+  // "New …" from the ⌘K box arrives as ?new=1; consumed once, then stripped.
+  useOpenOnArrival('new', openCreate)
 
   const openDetail = useCallback((task) => {
     setSelectedTask(task)

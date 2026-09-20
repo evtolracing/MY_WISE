@@ -13,18 +13,20 @@ import {
 import { format, addMonths, subMonths, addWeeks, subWeeks } from 'date-fns'
 import { tokens } from '@/theme'
 import { useEvents } from '@/hooks/useEvents'
+import { useTasks } from '@/hooks/useTasks'
 import {
   readLayers, writeLayers, feedItemRoute, FEED_KINDS,
 } from '@/hooks/useCalendarFeed'
 import CalendarLayers from '@/components/calendar/CalendarLayers'
 import { MonthGrid, WeekGrid, EventDetail } from '@/components/calendar/CalendarGrid'
 import AgendaList from '@/components/calendar/AgendaList'
-import { selectedGoalAtom } from '@/store/atoms'
+import { selectedGoalAtom, selectedTaskAtom } from '@/store/atoms'
 import EventForm from '@/components/calendar/EventForm'
 import TaskDetail from '@/components/tasks/TaskDetail'
 import { WiseDrawer } from '@/components/common/WiseDrawer'
 import { AgentPulse } from '@/components/common/SpringAnimations'
 import { useConfirm } from '@/hooks/useConfirm'
+import { useOpenOnArrival } from '@/hooks/useOpenOnArrival'
 
 export default function CalendarPage() {
   const navigate = useNavigate()
@@ -41,6 +43,8 @@ export default function CalendarPage() {
   const [drawerOpen, setDrawerOpen]   = useState(false)
   const [editingEvent, setEditingEvent] = useState(null)
   const { confirm, dialog: confirmDialog } = useConfirm()
+  const { deleteTask } = useTasks()
+  const setSelectedTask = useSetAtom(selectedTaskAtom)
   const [initialSlot, setInitialSlot] = useState(null)
 
   // Popover for event detail
@@ -92,6 +96,9 @@ export default function CalendarPage() {
     setPopoverEvent(null)
     setDrawerOpen(true)
   }
+  // "New Event" from the ⌘K box arrives as ?new=1; consumed once, then stripped.
+  useOpenOnArrival('new', openCreate)
+
 
   const openEdit = (event) => {
     setEditingEvent(event)
@@ -172,6 +179,27 @@ export default function CalendarPage() {
     else createEvent(data)
     setDrawerOpen(false)
   }
+
+  /* Editing a task belongs on the Tasks page, where the form lives. Opening
+     it here would mean a second copy of that form on top of the calendar. */
+  const handleEditTask = useCallback((task) => {
+    setTaskDrawerOpen(false)
+    setTaskDrawerTaskId(null)
+    setSelectedTask(task)
+    navigate('/tasks')
+  }, [navigate, setSelectedTask])
+
+  const handleDeleteTask = useCallback((task) => {
+    confirm({
+      title: `Delete "${task.title}"?`,
+      body: 'Its subtasks and notes go too. This cannot be undone.',
+      onConfirm: () => {
+        deleteTask(task.id)
+        setTaskDrawerOpen(false)
+        setTaskDrawerTaskId(null)
+      },
+    })
+  }, [confirm, deleteTask])
 
   const handleDelete = (id) => {
     // Only allow deleting real calendar events (not tasks/goals projected onto the calendar)
@@ -379,10 +407,16 @@ export default function CalendarPage() {
         side={isDesktop ? 'right' : 'bottom'}
       >
         {taskDrawerTaskId && (
+          /* Both of these used to do nothing at all — onEdit was an empty
+             function and onDelete only closed the drawer, so pressing Delete
+             on a task here left the task exactly where it was, with no
+             message and no confirmation. TaskDetail's contract is that the
+             PARENT performs the action; the Tasks page does, and this page
+             did not. */
           <TaskDetail
             taskId={taskDrawerTaskId}
-            onEdit={() => {}}
-            onDelete={() => { setTaskDrawerOpen(false); setTaskDrawerTaskId(null) }}
+            onEdit={handleEditTask}
+            onDelete={handleDeleteTask}
             onClose={() => { setTaskDrawerOpen(false); setTaskDrawerTaskId(null) }}
           />
         )}

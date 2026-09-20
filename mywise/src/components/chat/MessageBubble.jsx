@@ -1,8 +1,7 @@
 import { Box, Typography, alpha, CircularProgress, IconButton, Tooltip } from '@mui/material'
 import {
-  AutoAwesomeRounded, PersonRounded, BuildRounded,
-  CheckCircleRounded, ErrorRounded, TaskAltRounded,
-  CalendarTodayRounded, AutoStoriesRounded, SearchRounded,
+  AutoAwesomeRounded, PersonRounded,
+  CheckCircleRounded, ErrorRounded,
   VolumeUpRounded, StopRounded,
 } from '@mui/icons-material'
 import { motion, AnimatePresence } from 'framer-motion'
@@ -10,172 +9,16 @@ import { useSpring, animated } from '@react-spring/web'
 import { tokens } from '@/theme'
 import { format } from 'date-fns'
 import { useTextToSpeech } from '@/hooks/useVoice'
-
-// ─── Tool name → display config ───────────────────────────────────────────────
-const TOOL_CONFIG = {
-  create_task:          { label: 'Creating task',        icon: TaskAltRounded,      color: tokens.gold[400]      },
-  get_tasks:            { label: 'Checking tasks',       icon: TaskAltRounded,      color: tokens.gold[400]      },
-  create_event:         { label: 'Adding to calendar',   icon: CalendarTodayRounded, color: tokens.ice[400]      },
-  get_events:           { label: 'Checking calendar',    icon: CalendarTodayRounded, color: tokens.ice[400]      },
-  create_journal_entry: { label: 'Saving to journal',    icon: AutoStoriesRounded,   color: tokens.sage[400]     },
-  update_goal_progress: { label: 'Updating goal',        icon: AutoAwesomeRounded,   color: tokens.status.success },
-  search_web:           { label: 'Searching the web',    icon: SearchRounded,        color: tokens.ice[400]      },
-  set_reminder:         { label: 'Setting reminder',     icon: BuildRounded,         color: tokens.status.warning },
-}
-
-// ─── Minimal markdown renderer (no heavy dependency) ─────────────────────────
-function renderMarkdown(text) {
-  if (!text) return null
-
-  // Split into blocks
-  const lines = text.split('\n')
-  const elements = []
-  let i = 0
-
-  while (i < lines.length) {
-    const line = lines[i]
-
-    // Heading
-    if (line.startsWith('### ')) {
-      elements.push(<Typography key={i} variant="h4" sx={{ mt: 1.5, mb: 0.5, fontSize: '0.95rem' }}>{line.slice(4)}</Typography>)
-    } else if (line.startsWith('## ')) {
-      elements.push(<Typography key={i} variant="h3" sx={{ mt: 2, mb: 0.75 }}>{line.slice(3)}</Typography>)
-    } else if (line.startsWith('# ')) {
-      elements.push(<Typography key={i} sx={{ fontFamily: '"Instrument Serif", serif', fontSize: '1.4rem', mt: 2, mb: 1 }}>{line.slice(2)}</Typography>)
-    }
-    // Bullet list
-    else if (line.startsWith('- ') || line.startsWith('* ')) {
-      const items = []
-      while (i < lines.length && (lines[i].startsWith('- ') || lines[i].startsWith('* '))) {
-        items.push(lines[i].slice(2))
-        i++
-      }
-      elements.push(
-        <Box key={`list-${i}`} component="ul" sx={{ pl: 2.5, my: 0.75, '& li': { mb: 0.4 } }}>
-          {items.map((item, j) => (
-            <li key={j}>
-              <Typography sx={{ fontSize: '0.875rem', color: tokens.text.primary }} component="span">
-                {renderInline(item)}
-              </Typography>
-            </li>
-          ))}
-        </Box>
-      )
-      continue
-    }
-    // Numbered list
-    else if (/^\d+\. /.test(line)) {
-      const items = []
-      while (i < lines.length && /^\d+\. /.test(lines[i])) {
-        items.push(lines[i].replace(/^\d+\. /, ''))
-        i++
-      }
-      elements.push(
-        <Box key={`ol-${i}`} component="ol" sx={{ pl: 2.5, my: 0.75, '& li': { mb: 0.4 } }}>
-          {items.map((item, j) => (
-            <li key={j}>
-              <Typography sx={{ fontSize: '0.875rem', color: tokens.text.primary }} component="span">
-                {renderInline(item)}
-              </Typography>
-            </li>
-          ))}
-        </Box>
-      )
-      continue
-    }
-    // Code block
-    else if (line.startsWith('```')) {
-      const codeLines = []
-      i++
-      while (i < lines.length && !lines[i].startsWith('```')) {
-        codeLines.push(lines[i])
-        i++
-      }
-      elements.push(
-        <Box key={`code-${i}`} sx={{
-          my: 1, p: 1.5, borderRadius: '8px',
-          background: tokens.bg.base,
-          border: `1px solid ${tokens.border.default}`,
-          fontFamily: '"Geist Mono", monospace',
-          fontSize: '0.8rem',
-          color: tokens.sage[300],
-          overflowX: 'auto',
-          whiteSpace: 'pre',
-        }}>
-          {codeLines.join('\n')}
-        </Box>
-      )
-    }
-    // Horizontal rule
-    else if (line === '---' || line === '***') {
-      elements.push(<Box key={i} sx={{ borderTop: `1px solid ${tokens.border.subtle}`, my: 1.5 }} />)
-    }
-    // Empty line
-    else if (line.trim() === '') {
-      elements.push(<Box key={i} sx={{ height: 6 }} />)
-    }
-    // Regular paragraph
-    else {
-      elements.push(
-        <Typography key={i} sx={{ fontSize: '0.875rem', lineHeight: 1.65, color: tokens.text.primary, mb: 0.25 }}>
-          {renderInline(line)}
-        </Typography>
-      )
-    }
-    i++
-  }
-  return elements
-}
-
-// Inline formatting: **bold**, *italic*, `code`, highlight numbers
-function renderInline(text) {
-  const parts = []
-  let remaining = text
-  let key = 0
-
-  while (remaining.length > 0) {
-    // Bold
-    const boldMatch = remaining.match(/\*\*(.+?)\*\*/)
-    // Italic
-    const italicMatch = remaining.match(/\*(.+?)\*/)
-    // Inline code
-    const codeMatch = remaining.match(/`(.+?)`/)
-
-    const matches = [boldMatch, italicMatch, codeMatch].filter(Boolean)
-    if (!matches.length) { parts.push(remaining); break }
-
-    // Find earliest match
-    const earliest = matches.reduce((a, b) => a.index < b.index ? a : b)
-
-    if (earliest.index > 0) {
-      parts.push(remaining.slice(0, earliest.index))
-    }
-
-    if (earliest === boldMatch) {
-      parts.push(<Box key={key++} component="strong" sx={{ fontWeight: 700, color: tokens.text.primary }}>{earliest[1]}</Box>)
-    } else if (earliest === italicMatch) {
-      parts.push(<Box key={key++} component="em" sx={{ fontStyle: 'italic', color: tokens.text.secondary }}>{earliest[1]}</Box>)
-    } else if (earliest === codeMatch) {
-      parts.push(
-        <Box key={key++} component="code" sx={{
-          fontFamily: '"Geist Mono", monospace', fontSize: '0.8rem',
-          bgcolor: alpha(tokens.sage[400], 0.1), color: tokens.sage[300],
-          px: 0.6, py: 0.1, borderRadius: '4px',
-        }}>
-          {earliest[1]}
-        </Box>
-      )
-    }
-
-    remaining = remaining.slice(earliest.index + earliest[0].length)
-  }
-
-  return parts.length === 1 && typeof parts[0] === 'string' ? parts[0] : parts
-}
+import { renderMarkdown } from '@/lib/markdown'
+// TOOL_CONFIG used to live here and named 8 of the 22 tools, so two thirds of
+// them showed a grey chip with a raw `snake_case` name in it. The table now
+// lives in lib/toolMeta.js, is shared with the header bar, and is tested
+// against the edge function's actual tool list.
+import { toolDisplay } from '@/lib/toolMeta'
 
 // ─── Tool use indicator ───────────────────────────────────────────────────────
 function ToolIndicator({ tool }) {
-  const cfg = TOOL_CONFIG[tool.name] || { label: tool.name, icon: BuildRounded, color: tokens.text.muted }
+  const cfg = toolDisplay(tool.name)
   const isRunning = tool.status === 'running'
 
   return (

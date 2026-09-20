@@ -197,7 +197,21 @@ function WebhookForm({ onSave, onCancel }) {
 
       <Box sx={{ display: 'flex', flexDirection: 'column', gap: 1.5 }}>
         <TextField label="Name" value={form.name} onChange={(e) => set('name', e.target.value)} fullWidth size="small" placeholder="My Zapier Hook" />
-        <TextField label="URL" value={form.url} onChange={(e) => set('url', e.target.value)} fullWidth size="small" placeholder="https://hooks.zapier.com/…" />
+        <TextField
+          label="URL"
+          value={form.url}
+          onChange={(e) => set('url', e.target.value)}
+          fullWidth size="small"
+          placeholder="https://hooks.zapier.com/…"
+          /* Deliveries only go to public https URLs — see the dispatcher.
+             Saying so here beats a delivery that quietly never arrives. */
+          error={Boolean(form.url) && !/^https:\/\//i.test(form.url.trim())}
+          helperText={
+            Boolean(form.url) && !/^https:\/\//i.test(form.url.trim())
+              ? 'Must start with https:// — deliveries are not sent over plain http.'
+              : 'Each delivery is signed, so your endpoint can check it came from here.'
+          }
+        />
 
         <Box>
           <Typography sx={{ fontSize: '0.78rem', fontWeight: 600, color: tokens.text.muted, mb: 1, textTransform: 'uppercase', letterSpacing: '0.06em' }}>
@@ -267,8 +281,18 @@ export default function IntegrationsPage() {
   }
 
   const copyWebhookSecret = (wh) => {
-    navigator.clipboard.writeText(wh.secret ?? wh.id)
-    toast.success('Copied to clipboard')
+    // This used to fall back to the webhook's id when there was no secret —
+    // and there never was one, because nothing filled the column in. So it
+    // put a UUID on the clipboard while the toast said "Copied", and anyone
+    // pasting it into Zapier as a signing secret had something that could
+    // not verify anything. Every webhook is born with a real secret now;
+    // an older row without one says so rather than handing over its id.
+    if (!wh.secret) {
+      toast.error('This webhook has no signing secret yet. Delete it and add it again.')
+      return
+    }
+    navigator.clipboard.writeText(wh.secret)
+    toast.success('Signing secret copied')
   }
 
   return (

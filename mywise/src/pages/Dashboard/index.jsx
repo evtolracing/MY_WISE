@@ -45,6 +45,7 @@ import { useAgents } from '@/hooks/useAgents'
 import { useSetAtom } from 'jotai'
 import { selectedTaskAtom, taskDrawerOpenAtom } from '@/store/atoms'
 import { palette } from '@/lib/palette'
+import { describeCron } from '@/lib/cronLabel'
 
 // Gated like the particle background: it shares the same 811kB three.js
 // chunk, so on a phone this one component was the largest thing the Dashboard
@@ -246,7 +247,11 @@ export default function Dashboard() {
   }, [upcomingQuery.data])
 
   const activeAgents = useMemo(() =>
-    (agents ?? []).filter((a) => a.enabled !== false).slice(0, 5),
+    // `a.active`, not `a.enabled`. There is no `enabled` column on agents —
+    // `undefined !== false` is always true, so this counted and listed every
+    // agent including the ones you had switched off, and the status chip
+    // could never show one as paused.
+    (agents ?? []).filter((a) => a.active !== false).slice(0, 5),
   [agents])
 
   // ── Weekly activity from real tasks ───────────────────────────────────────
@@ -632,7 +637,13 @@ export default function Dashboard() {
                       }} />
                     </Box>
                     <Typography variant="caption" sx={{ display: 'block', pl: 2 }}>
-                      {agent.trigger_type === 'schedule' ? `Schedule: ${agent.schedule}` : 'Manual trigger'}
+                      {/* `schedule` is a legacy JSONB column the app has
+                          never written to, so every scheduled agent on this
+                          card read the literal words "Schedule: null". The
+                          expression lives in `schedule_cron`. */}
+                      {agent.trigger_type === 'schedule'
+                        ? describeCron(agent.schedule_cron)
+                        : 'Manual trigger'}
                     </Typography>
                   </Box>
                 </SpringCard>

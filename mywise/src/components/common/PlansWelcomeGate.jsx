@@ -23,14 +23,32 @@ import { useProfile } from '@/hooks/useProfile'
 export default function PlansWelcomeGate({ children }) {
   const navigate = useNavigate()
   const { pathname } = useLocation()
-  const { data: profile, isLoading, isError } = useProfile()
+  // `profile`, not `data`. useProfile returns
+  // { profile, isLoading, updateProfile, uploadAvatar, isUploading } — there
+  // is no `data` key and no `isError` key, so this destructured undefined out
+  // of both and `needsWelcome` was permanently false. The whole welcome flow
+  // — the "Welcome to MY WISE" heading, the "you are already on Free"
+  // reassurance, the one-time redirect — had never run for anybody. Settings
+  // destructures the same hook correctly two files away, which is how you can
+  // tell this was a slip rather than a second API.
+  const { profile, isLoading } = useProfile()
   // One redirect per mount. Without this, a profile refetch that briefly
   // returns the old row would send someone back to the plans page from
   // wherever they had got to.
   const sent = useRef(false)
 
-  const needsWelcome =
-    !isLoading && !isError && profile && !profile.plans_seen_at
+  // Two guards on top of the fix.
+  //
+  // useProfile defaults to {} while it loads, so an empty object must not be
+  // read as "a real profile that has never seen the plans page".
+  //
+  // And `plans_seen_at` arrived in 20260919010000. On a database that has not
+  // run it the key is simply absent from the row, which is indistinguishable
+  // from "not yet seen" — so without the `in` check, every single page load
+  // would bounce through the plans page while the RPC that clears the flag
+  // does not exist to be called. Absent column, no welcome.
+  const hasColumn = profile && Object.prototype.hasOwnProperty.call(profile, 'plans_seen_at')
+  const needsWelcome = !isLoading && hasColumn && !profile.plans_seen_at
 
   useEffect(() => {
     if (!needsWelcome || sent.current) return

@@ -10,27 +10,41 @@ import { motion, AnimatePresence } from 'framer-motion'
 import { useUIStore } from '@/store/ui'
 import { tokens } from '@/theme'
 
+/*
+ * Every `shortcut` here used to be decoration. `G D`, `G T`, `N E`, `⌘ Enter`
+ * — printed beside each row, none of them wired to anything. The only real
+ * shortcut in the app is ⌘K, which opens this box. So the fake ones are gone
+ * rather than implemented: a printed shortcut that does nothing teaches
+ * people the app is unreliable, and the alternative is a chord system nobody
+ * asked for.
+ *
+ * The Quick Actions used to be dead too — `executeCommand` only handled
+ * `path`, and the three `action` entries fell through to a comment reading
+ * "// Handle actions". They now navigate with `?new=1`, which the destination
+ * page opens its create form on and then strips from the URL.
+ */
 const COMMANDS = [
   {
     group: 'Navigate',
     items: [
-      { label: 'Dashboard', icon: DashboardRounded, path: '/', shortcut: 'G D' },
-      { label: 'WISE Chat', icon: ChatRounded, path: '/chat', shortcut: 'G C' },
-      { label: 'Tasks', icon: TaskAltRounded, path: '/tasks', shortcut: 'G T' },
-      { label: 'Goals', icon: TrackChangesRounded, path: '/goals', shortcut: 'G G' },
-      { label: 'Calendar', icon: CalendarMonthRounded, path: '/calendar', shortcut: 'G E' },
-      { label: 'Agents', icon: SmartToyRounded, path: '/agents', shortcut: 'G A' },
-      { label: 'Journal', icon: AutoStoriesRounded, path: '/journal', shortcut: 'G J' },
+      { label: 'Dashboard', icon: DashboardRounded, path: '/' },
+      { label: 'WISE Chat', icon: ChatRounded, path: '/chat' },
+      { label: 'Tasks', icon: TaskAltRounded, path: '/tasks' },
+      { label: 'Goals', icon: TrackChangesRounded, path: '/goals' },
+      { label: 'Calendar', icon: CalendarMonthRounded, path: '/calendar' },
+      { label: 'Agents', icon: SmartToyRounded, path: '/agents' },
+      { label: 'Journal', icon: AutoStoriesRounded, path: '/journal' },
       { label: 'Analytics', icon: BarChartRounded, path: '/analytics' },
     ],
   },
   {
     group: 'Quick Actions',
     items: [
-      { label: 'New Task', icon: AddRounded, action: 'new-task', shortcut: 'N T' },
-      { label: 'New Event', icon: AddRounded, action: 'new-event', shortcut: 'N E' },
-      { label: 'New Journal Entry', icon: AddRounded, action: 'new-journal' },
-      { label: 'Ask WISE', icon: ChatRounded, path: '/chat', shortcut: '⌘ Enter' },
+      { label: 'New Task', icon: AddRounded, path: '/tasks?new=1' },
+      { label: 'New Goal', icon: AddRounded, path: '/goals?new=1' },
+      { label: 'New Event', icon: AddRounded, path: '/calendar?new=1' },
+      { label: 'New Journal Entry', icon: AddRounded, path: '/journal?new=1' },
+      { label: 'Ask WISE', icon: ChatRounded, path: '/chat' },
     ],
   },
 ]
@@ -54,10 +68,7 @@ export default function CommandPalette() {
 
   // Keyboard handler
   const executeCommand = useCallback((item) => {
-    if (item.path) {
-      navigate(item.path)
-    }
-    // Handle actions
+    if (item.path) navigate(item.path)
     closeCommandPalette()
   }, [navigate, closeCommandPalette])
 

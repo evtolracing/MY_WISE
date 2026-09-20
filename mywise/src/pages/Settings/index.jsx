@@ -18,6 +18,7 @@ import { toast } from '@/components/common/WiseToaster'
 import { useStaggerAnimation } from '@/lib/entrance'
 import BillingPanel from '@/components/billing/BillingPanel'
 import { ThemeModeSelect } from '@/components/common/ThemeToggle'
+import ConfirmDialog from '@/components/common/ConfirmDialog'
 
 const TIMEZONES = [
   'America/New_York', 'America/Chicago', 'America/Denver', 'America/Los_Angeles',
@@ -91,6 +92,7 @@ export default function SettingsPage() {
   const { prefs, updatePrefs } = useNotificationPrefs()
 
   const [profileForm, setProfileForm] = useState(null)
+  const [deleteOpen, setDeleteOpen] = useState(false)
   const form = profileForm ?? profile
   const setForm = (k, v) => setProfileForm((f) => ({ ...(f ?? profile), [k]: v }))
 
@@ -323,18 +325,45 @@ export default function SettingsPage() {
 
           <Divider />
 
-          <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+          {/* This button said "Delete" and did nothing but show a red toast
+              reading "Contact support to delete your account" — a control
+              that looks like it performs an irreversible action and instead
+              tells you off. Account deletion is a real piece of work (it has
+              to cascade every table and remove the auth user), so rather
+              than half-build it, the button now says what it actually does
+              and the dialog explains the rest. */}
+          <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 2 }}>
             <Box>
               <Typography sx={{ fontSize: '0.875rem', fontWeight: 500, color: tokens.status.error }}>Delete account</Typography>
-              <Typography variant="caption">Permanently delete your account and all data</Typography>
+              <Typography variant="caption">Remove your account and everything in it</Typography>
             </Box>
-            <Button variant="outlined" color="error" size="small" startIcon={<DeleteForeverRounded sx={{ fontSize: 15 }} />}
-              onClick={() => toast.error('Contact support to delete your account')}>
-              Delete
+            <Button
+              variant="outlined" color="error" size="small"
+              startIcon={<DeleteForeverRounded sx={{ fontSize: 15 }} />}
+              onClick={() => setDeleteOpen(true)}
+              sx={{ flexShrink: 0 }}
+            >
+              How to delete
             </Button>
           </Box>
         </Box>
       </SettingsSection>
+      <ConfirmDialog
+        open={deleteOpen}
+        title="Deleting your account"
+        body={
+          'Account deletion is handled by hand, so that nothing is removed by accident. '
+          + 'Email us from the address you signed up with and say you want your account deleted.\n\n'
+          + 'Everything goes: your tasks, goals, journal, habits, memories and imported texts. '
+          + 'There is no copy kept and nothing to restore afterwards. '
+          + 'If you are on a paid plan, cancel it first in Manage billing.'
+        }
+        confirmLabel="Got it"
+        cancelLabel="Close"
+        destructive={false}
+        onClose={() => setDeleteOpen(false)}
+        onConfirm={() => setDeleteOpen(false)}
+      />
     </Box>
   )
 }

@@ -12,6 +12,7 @@ import {
 import { motion, AnimatePresence } from 'framer-motion'
 import { formatDistanceToNow } from 'date-fns'
 import { tokens } from '@/theme'
+import { describeCron } from '@/lib/cronLabel'
 import { useAgentRuns } from '@/hooks/useAgents'
 import { AgentPulse, SpringCard } from '@/components/common/SpringAnimations'
 
@@ -74,18 +75,6 @@ export default function AgentCard({ agent, onRun, onEdit, onDelete, onToggle, is
   const color = agent.color ?? tokens.gold[400]
   const isActive = agent.active
 
-  const cronHuman = (cron) => {
-    if (!cron) return null
-    const known = {
-      '0 7 * * *':   'Every day at 7:00 AM',
-      '0 8 * * *':   'Every day at 8:00 AM',
-      '0 20 * * *':  'Every day at 8:00 PM',
-      '0 18 * * 0':  'Sundays at 6:00 PM',
-      '0 9 * * 1/2': 'Every 2 weeks, Monday',
-      '0 9 * * 1':   'Every Monday at 9:00 AM',
-    }
-    return known[cron] ?? cron
-  }
 
   return (
     <SpringCard>
@@ -158,7 +147,7 @@ export default function AgentCard({ agent, onRun, onEdit, onDelete, onToggle, is
             {agent.schedule_cron && (
               <Chip
                 icon={<AccessTimeRounded sx={{ fontSize: '10px !important' }} />}
-                label={cronHuman(agent.schedule_cron)}
+                label={describeCron(agent.schedule_cron)}
                 size="small"
                 sx={{ height: 20, fontSize: '0.65rem', bgcolor: tokens.bg.overlay, border: 'none' }}
               />

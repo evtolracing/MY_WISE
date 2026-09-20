@@ -3,6 +3,7 @@ import { supabase, db } from '@/lib/supabase'
 import { useAuthStore } from '@/store/auth'
 import { useQueryClient } from '@tanstack/react-query'
 import { toast } from '@/lib/toast'
+import { invalidationsFor } from '@/lib/toolMeta'
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 // Message roles: 'user' | 'assistant' | 'tool_result'
@@ -97,11 +98,16 @@ export function useChat(conversationId = null) {
   }, [currentConvId, loadMessages])
 
   // ── Send message ──────────────────────────────────────────────────────────
+  // Returns false when the turn never started — an empty message, one already
+  // in flight, or an expired session. The header bar uses this to decide
+  // whether to open its answer card: opening it on a send that did not happen
+  // showed the PREVIOUS question and answer as though it were the reply to
+  // what had just been typed.
   const sendMessage = useCallback(async (userText) => {
-    if (!userText.trim() || streaming) return
+    if (!userText.trim() || streaming) return false
     // Read latest auth directly from store to avoid stale closures
     const { user: u, session: s } = useAuthStore.getState()
-    if (!u || !s) { toast.error('Please sign in first'); return }
+    if (!u || !s) { toast.error('Please sign in first'); return false }
 
     // Abort any existing stream
     abortRef.current?.abort()
@@ -223,16 +229,33 @@ export function useChat(conversationId = null) {
 
             case 'tool_result':
               setActiveTools((prev) =>
-                prev.map((t) => t.name === event.name ? { ...t, status: 'done', result: event.result } : t)
+                prev.map((t) =>
+                  // Matched on the tool_use id, falling back to the name for
+                  // an older deployment of the function that does not send
+                  // one. By name alone, a turn that called create_task five
+                  // times had the FIRST result complete all five chips — so
+                  // the answer card's receipt printed the first task's title
+                  // five times while four other tasks it never named were
+                  // created.
+                  (event.id ? t.id === event.id : t.name === event.name)
+                    ? { ...t, status: 'done', result: event.result }
+                    : t
+                )
               )
-              if (event.name === 'create_task' || event.name === 'get_tasks' || event.name === 'update_task' || event.name === 'delete_task' || event.name === 'bulk_reschedule_tasks' || event.name === 'reschedule_all_tasks')
-                queryClient.invalidateQueries({ queryKey: ['tasks'] })
-              if (event.name === 'create_event' || event.name === 'get_events' || event.name === 'update_event' || event.name === 'delete_event')
-                queryClient.invalidateQueries({ queryKey: ['events'] })
-              if (event.name === 'create_journal_entry')
-                queryClient.invalidateQueries({ queryKey: ['journal'] })
-              if (event.name === 'create_goal' || event.name === 'get_goals' || event.name === 'create_milestone' || event.name === 'update_goal_progress')
-                queryClient.invalidateQueries({ queryKey: ['goals'] })
+              // This used to be a chain of `if (name === … || name === …)`
+              // covering four tools' worth of keys, and it had already fallen
+              // behind: save_memory was missing, so a memory saved from chat
+              // did not appear on the Memory page until a reload — the
+              // headline symptom of "memory does nothing". So were the path
+              // and mission tools.
+              //
+              // The table in lib/toolMeta.js is the single list now, and
+              // toolMeta.test.js checks it against the edge function's actual
+              // tools in both directions, so the next tool added cannot
+              // quietly skip this.
+              for (const key of invalidationsFor(event.name)) {
+                queryClient.invalidateQueries({ queryKey: [key] })
+              }
               break
 
             case 'done':
@@ -260,27 +283,64 @@ export function useChat(conversationId = null) {
       }
       await db.conversations.update(convId, { updated_at: new Date().toISOString() })
       queryClient.invalidateQueries({ queryKey: ['conversations'] })
+      return true
 
     } catch (err) {
       if (err.name === 'AbortError') {
         setMessages((prev) =>
-          prev.map((m) => m.id === assistantMsgId ? { ...m, status: 'done' } : m)
+          prev.map((m) => m.id === assistantMsgId
+            ? {
+                ...m,
+                status: 'done',
+                // So a turn stopped before the first token is not a blank
+                // bubble with nothing to explain it.
+                content: m.content || 'Stopped.',
+              }
+            : m)
         )
-        return
+        return true
       }
 
       console.error('[useChat] sendMessage error:', err)
       setMessages((prev) =>
         prev.map((m) =>
           m.id === assistantMsgId
-            ? { ...m, content: `Something went wrong: ${err.message}. Please try again.`, status: 'error' }
+            ? {
+                // A short sentence, not the response body. err.message is
+                // `Edge function 402: {"error":"quota_exceeded",...}` — raw
+                // JSON, which the header bar's answer card rendered verbatim
+                // in a 560px box. The detail is in metadata and the console,
+                // where it is useful and not alarming.
+                ...m,
+                content: 'WISE could not finish that. Try again in a moment.',
+                metadata: { ...(m.metadata ?? {}), detail: err.message },
+                status: 'error',
+              }
             : m
         )
       )
       toast.error('WISE encountered an error')
+      return false
     } finally {
       setStreaming(false)
-      setActiveTools([])
+      // Nothing more will arrive for a tool still marked running — the turn
+      // is over, whether it finished, was stopped, or failed. Left alone, its
+      // chip spins forever under the header bar next to a footer reading
+      // "Ask a follow-up".
+      setActiveTools((prev) =>
+        prev.some((t) => t.status === 'running')
+          ? prev.map((t) => t.status === 'running' ? { ...t, status: 'stopped' } : t)
+          : prev
+      )
+      // activeTools is deliberately NOT cleared here. It is cleared at the
+      // start of the next send instead.
+      //
+      // Clearing on completion meant the record of what WISE had just done
+      // vanished at the exact moment it became readable — the header bar's
+      // answer card would show "Creating task", "Creating task", "Adding
+      // milestone" while it worked and then an answer with no trace of any of
+      // it. The chat page never noticed because it only renders tools while
+      // the last message is streaming.
     }
   }, [streaming, currentConvId, queryClient])
 

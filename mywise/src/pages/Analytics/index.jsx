@@ -36,7 +36,12 @@ function StatCard({ label, value, suffix, color, decimals = 0, loading }) {
 
 export default function AnalyticsPage() {
   const containerRef = useStaggerAnimation('[data-sa]')
-  const { stats, statsLoading, goals, goalsLoading, heatmap, heatmapLoading, timeFlow, timeFlowLoading } = useAnalytics()
+  const {
+    stats, statsLoading,
+    goals, goalsLoading,
+    heatmap, heatmapLoading,
+    timeFlow, timeFlowLoading, timeFlowError,
+  } = useAnalytics()
 
   const weekStats = [
     { label: 'Tasks Completed', value: stats?.tasksCompleted ?? 0,  suffix: '',       color: tokens.gold[400] },
@@ -119,11 +124,12 @@ export default function AnalyticsPage() {
             {timeFlowLoading ? (
               <Skeleton variant="rectangular" height={300} sx={{ borderRadius: 1 }} />
             ) : (
-              <LifeSankeyChart data={timeFlow} />
+              /* `error` matters as much as `data` here. The skeleton only ever
+                 covered the loading state, so a FAILED query fell through to
+                 the chart with nothing — and the chart used to answer that
+                 with a hardcoded demo week. */
+              <LifeSankeyChart data={timeFlow} error={timeFlowError} />
             )}
-            <Typography variant="caption" sx={{ display: 'block', mt: 1, textAlign: 'center' }}>
-              How your time flows across life areas this week
-            </Typography>
           </Card>
         </Grid>
       </Grid>

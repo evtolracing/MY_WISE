@@ -20,13 +20,21 @@ async function fetchWeeklyStats() {
   const weekEnd   = format(endOfWeek(new Date(), { weekStartsOn: 1 }), 'yyyy-MM-dd')
 
   const [tasksRes, habitsRes, habitLogsRes, goalsRes] = await Promise.all([
-    // Tasks completed this week
+    // Tasks completed this week.
+    //
+    // By `completed_at`, not `updated_at`. Dated off updated_at, ANY edit to
+    // an already-finished task re-dated it into the current week — so a task
+    // you finished a fortnight ago and retagged this morning counted as
+    // completed today. It also disagreed with the Dashboard's weekly chart,
+    // which has always used completed_at, and two screens giving different
+    // answers to "how much did I get done" is worse than either being wrong
+    // on its own.
     supabase
       .from('tasks')
       .select('id', { count: 'exact', head: true })
       .eq('status', 'done')
-      .gte('updated_at', `${weekStart}T00:00:00`)
-      .lte('updated_at', `${weekEnd}T23:59:59`),
+      .gte('completed_at', `${weekStart}T00:00:00`)
+      .lte('completed_at', `${weekEnd}T23:59:59`),
 
     // Active habits (for completion rate)
     supabase
@@ -135,87 +143,120 @@ async function fetchHabitHeatmap() {
 }
 
 // ─── Time flow — derive from tasks/events by life area this week ─────────────
+/**
+ * Where this week's hours are going, by life area.
+ *
+ * THIS USED TO BE A LIE, in three separate ways, and they are worth writing
+ * down because every one of them is the kind that never throws.
+ *
+ *   1. It counted TASKS (one each) and added EVENT HOURS into the same
+ *      number, then the chart's tooltip printed the total as "12h/week". A
+ *      life area with twelve tasks and no events reported twelve hours
+ *      having consumed no measured time at all.
+ *   2. The second level split each area into "Done" and "Active", which is
+ *      task status, not a breakdown of where time went.
+ *   3. When this query FAILED the chart fell back to a hardcoded demo
+ *      dataset — Work 38, Health 14, Deep Work 20 — and drew it without a
+ *      word. Someone whose query errored saw a complete, plausible chart of
+ *      a week that never happened.
+ *
+ * So now it measures hours, from the only two places this app actually holds
+ * a duration: the length of a calendar event, and the estimate on a task. A
+ * task with no estimate contributes nothing, which is why the chart says so
+ * underneath rather than quietly rounding it in.
+ *
+ * Returns null when there is nothing to draw. Not an empty shape, not a
+ * placeholder — null, so the chart shows an empty state instead of a picture.
+ */
 async function fetchTimeFlow() {
   const weekStart = format(startOfWeek(new Date(), { weekStartsOn: 1 }), 'yyyy-MM-dd')
+  const weekEnd   = format(endOfWeek(new Date(), { weekStartsOn: 1 }), 'yyyy-MM-dd')
+  const now       = new Date()
 
   const [tasksRes, eventsRes, areasRes] = await Promise.all([
     supabase
       .from('tasks')
-      .select('id, title, life_area_id, status, life_areas(name)')
+      .select('id, status, estimated_minutes, life_areas(name)')
+      .not('estimated_minutes', 'is', null)
+      .neq('status', 'cancelled')
       .gte('updated_at', `${weekStart}T00:00:00`),
 
     supabase
       .from('events')
-      .select('id, title, start_at, end_at, life_area_id, life_areas(name)')
-      .gte('start_at', `${weekStart}T00:00:00`),
+      .select('id, start_at, end_at, life_areas(name)')
+      .gte('start_at', `${weekStart}T00:00:00`)
+      .lte('start_at', `${weekEnd}T23:59:59`),
 
     supabase.from('life_areas').select('id, name, color'),
   ])
+
+  // A failed query must not be mistaken for an empty week.
+  if (tasksRes.error || eventsRes.error) {
+    throw tasksRes.error ?? eventsRes.error
+  }
 
   const tasks  = tasksRes.data ?? []
   const events = eventsRes.data ?? []
   const areas  = areasRes.data ?? []
 
-  // Count items per life area
-  const areaActivity = {}
-  for (const t of tasks) {
-    const area = t.life_areas?.name ?? 'Unassigned'
-    areaActivity[area] = (areaActivity[area] ?? 0) + 1
-  }
-  for (const e of events) {
-    const area   = e.life_areas?.name ?? 'Unassigned'
-    // Estimate hours from event duration
-    const start  = new Date(e.start_at)
-    const end    = new Date(e.end_at)
-    const hours  = Math.max(0.5, (end - start) / 3_600_000)
-    areaActivity[area] = (areaActivity[area] ?? 0) + Math.round(hours)
+  // area -> { done, todo } in hours
+  const byArea = {}
+  const add = (area, bucket, hours) => {
+    if (!(hours > 0)) return
+    byArea[area] ??= { done: 0, todo: 0 }
+    byArea[area][bucket] += hours
   }
 
-  // Build Sankey nodes & links
-  const nodes = [{ name: 'Your Time' }]
+  for (const t of tasks) {
+    const hours = Number(t.estimated_minutes) / 60
+    add(t.life_areas?.name ?? 'Unassigned', t.status === 'done' ? 'done' : 'todo', hours)
+  }
+
+  for (const e of events) {
+    const start = new Date(e.start_at)
+    const end   = new Date(e.end_at)
+    const hours = (end - start) / 3_600_000
+    if (!Number.isFinite(hours) || hours <= 0) continue
+    // An event that has already ended is time spent; one still to come is
+    // time set aside. Both are real hours, which is the point.
+    add(e.life_areas?.name ?? 'Unassigned', end < now ? 'done' : 'todo', hours)
+  }
+
+  const colorMap = Object.fromEntries(areas.map((a) => [a.name, a.color]))
+  const round = (h) => Math.round(h * 10) / 10
+
+  const nodes = [{ name: 'Your week' }]
   const links = []
 
-  // Area color map
-  const colorMap = Object.fromEntries(areas.map((a) => [a.name, a.color]))
+  for (const [area, { done, todo }] of Object.entries(byArea)) {
+    const total = round(done + todo)
+    if (total <= 0) continue
 
-  for (const [area, value] of Object.entries(areaActivity)) {
-    if (value < 1) continue
     nodes.push({ name: area, itemStyle: { color: colorMap[area] } })
-    links.push({ source: 'Your Time', target: area, value })
-  }
+    links.push({ source: 'Your week', target: area, value: total })
 
-  // Sub-categories from tasks (group by status within area)
-  const doneByArea = {}
-  const activeByArea = {}
-  for (const t of tasks) {
-    const area = t.life_areas?.name ?? 'Unassigned'
-    if (t.status === 'done') {
-      doneByArea[area] = (doneByArea[area] ?? 0) + 1
-    } else {
-      activeByArea[area] = (activeByArea[area] ?? 0) + 1
+    // Only split an area that has both sides. A single child hanging off a
+    // parent with the identical number is a line that says nothing.
+    if (round(done) > 0 && round(todo) > 0) {
+      nodes.push({ name: `${area} · done` }, { name: `${area} · still to do` })
+      links.push(
+        { source: area, target: `${area} · done`,         value: round(done) },
+        { source: area, target: `${area} · still to do`,  value: round(todo) },
+      )
     }
   }
 
-  for (const [area, val] of Object.entries(doneByArea)) {
-    const nodeName = `${area} — Done`
-    nodes.push({ name: nodeName })
-    links.push({ source: area, target: nodeName, value: val })
-  }
-  for (const [area, val] of Object.entries(activeByArea)) {
-    const nodeName = `${area} — Active`
-    nodes.push({ name: nodeName })
-    links.push({ source: area, target: nodeName, value: val })
-  }
+  if (!links.length) return null
 
-  // If empty, return sensible default
-  if (links.length === 0) {
-    return {
-      nodes: [{ name: 'Your Time' }, { name: 'No data yet' }],
-      links: [{ source: 'Your Time', target: 'No data yet', value: 1 }],
-    }
-  }
+  // How many tasks are NOT in the picture, so the caption can say so.
+  const { count: unestimated } = await supabase
+    .from('tasks')
+    .select('id', { count: 'exact', head: true })
+    .is('estimated_minutes', null)
+    .neq('status', 'cancelled')
+    .gte('updated_at', `${weekStart}T00:00:00`)
 
-  return { nodes, links }
+  return { nodes, links, unestimatedTasks: unestimated ?? 0 }
 }
 
 // ─── Main hook ────────────────────────────────────────────────────────────────
@@ -266,6 +307,10 @@ export function useAnalytics() {
     // Time flow sankey
     timeFlow:    timeFlowData.data,
     timeFlowLoading: timeFlowData.isLoading,
+    // Surfaced so the chart can say a query failed. Without it, a failure and
+    // an empty week are the same `undefined` — which is how a hardcoded demo
+    // dataset ended up standing in for a broken query.
+    timeFlowError: timeFlowData.error,
 
     isLoading: weeklyStats.isLoading || goalProgress.isLoading ||
                heatmapData.isLoading || timeFlowData.isLoading,

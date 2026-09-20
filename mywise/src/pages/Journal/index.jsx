@@ -17,6 +17,7 @@ import AnimatedList from '@/components/common/AnimatedList'
 import { useStaggerAnimation } from '@/lib/entrance'
 import { palette } from '@/lib/palette'
 import { useConfirm } from '@/hooks/useConfirm'
+import { useOpenOnArrival } from '@/hooks/useOpenOnArrival'
 
 const MOOD_LABELS = { 1:'😔', 2:'😕', 3:'😐', 4:'🙂', 5:'😊', 6:'😄', 7:'🌟', 8:'🔥', 9:'✨', 10:'🚀' }
 const MOOD_COLORS = palette(() => ({
@@ -253,6 +254,9 @@ export default function JournalPage() {
   const { entries, isLoading, createEntry, updateEntry, deleteEntry, generatePrompt } = useJournal(search)
 
   const openCreate = () => { setEditing(null); setDrawerOpen(true) }
+
+  // "New …" from the ⌘K box arrives as ?new=1; consumed once, then stripped.
+  useOpenOnArrival('new', openCreate)
   const openEdit   = (e)  => { setEditing(e);   setDrawerOpen(true) }
 
   const handleSave = (data) => {

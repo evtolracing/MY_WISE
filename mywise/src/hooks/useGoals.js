@@ -90,8 +90,13 @@ export function useGoals(filters = {}) {
 
       // Create initial milestones if provided
       if (data.milestones?.length) {
+        // The form hands back objects now; a bare string is still accepted so
+        // any other caller keeps working.
+        const titles = data.milestones
+          .map((m) => (typeof m === 'string' ? m : m?.title))
+          .filter((t) => t?.trim())
         await supabase.from('goal_milestones').insert(
-          data.milestones.map((m, i) => ({
+          titles.map((m, i) => ({
             goal_id:    goal.id,
             user_id:    user.id,
             title:      m,
@@ -122,22 +127,75 @@ export function useGoals(filters = {}) {
         .single()
       if (error) throw error
 
-      // Sync milestones: insert any new titles not already in goal_milestones
-      if (milestones?.length) {
+      // ── Reconcile milestones ──
+      //
+      // This used to only ever INSERT. Removing a line from the form's
+      // milestone list did nothing at all: no error, no message, and the
+      // milestone still sitting there when you reopened the goal. The only
+      // way to get rid of one was to delete the whole goal.
+      //
+      // The form now hands back objects — `{ id?, title, removed? }` — so an
+      // existing milestone can be told apart from a newly typed one, and a
+      // removal can be told apart from a rename.
+      if (Array.isArray(milestones)) {
+        const rows = milestones
+          .map((m) => (typeof m === 'string' ? { title: m } : m))
+          .filter((m) => m?.title?.trim())
+
         const { data: existing } = await supabase
           .from('goal_milestones')
-          .select('title, sort_order')
+          .select('id, title, sort_order')
           .eq('goal_id', id)
 
-        const existingTitles = new Set((existing ?? []).map((m) => m.title.toLowerCase()))
-        const maxOrder = Math.max(-1, ...(existing ?? []).map((m) => m.sort_order ?? 0))
+        // Removals first, so a title freed up by a removal can be reused by a
+        // new milestone in the same save.
+        const removeIds = rows.filter((m) => m.removed && m.id).map((m) => m.id)
+        if (removeIds.length) {
+          const { error: delErr } = await supabase
+            .from('goal_milestones')
+            .delete()
+            .in('id', removeIds)
+          if (delErr) throw delErr
+        }
 
-        const newOnes = milestones
-          .filter((t) => !existingTitles.has(t.toLowerCase()))
-          .map((title, i) => ({ goal_id: id, user_id: user.id, title, sort_order: maxOrder + 1 + i }))
+        const kept = rows.filter((m) => !m.removed)
+
+        // Renames: an existing milestone whose title changed.
+        const byId = Object.fromEntries((existing ?? []).map((m) => [m.id, m]))
+        for (const m of kept) {
+          if (!m.id) continue
+          const before = byId[m.id]
+          if (before && before.title !== m.title.trim()) {
+            const { error: upErr } = await supabase
+              .from('goal_milestones')
+              .update({ title: m.title.trim() })
+              .eq('id', m.id)
+            if (upErr) throw upErr
+          }
+        }
+
+        // Inserts: anything without an id whose title is not already taken by
+        // a milestone that is staying.
+        const takenTitles = new Set(
+          kept.filter((m) => m.id).map((m) => m.title.trim().toLowerCase())
+        )
+        const survivingOrders = (existing ?? [])
+          .filter((m) => !removeIds.includes(m.id))
+          .map((m) => m.sort_order ?? 0)
+        const maxOrder = Math.max(-1, ...survivingOrders)
+
+        const newOnes = kept
+          .filter((m) => !m.id && !takenTitles.has(m.title.trim().toLowerCase()))
+          .map((m, i) => ({
+            goal_id: id,
+            user_id: user.id,
+            title: m.title.trim(),
+            sort_order: maxOrder + 1 + i,
+          }))
 
         if (newOnes.length) {
-          await supabase.from('goal_milestones').insert(newOnes)
+          const { error: insErr } = await supabase.from('goal_milestones').insert(newOnes)
+          if (insErr) throw insErr
         }
       }
 

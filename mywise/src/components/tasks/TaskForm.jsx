@@ -9,6 +9,10 @@ import {
   TimerRounded, ScheduleRounded,
 } from '@mui/icons-material'
 import { tokens } from '@/theme'
+// The same list the goal form uses — the person's own life areas, with their
+// own colours. This form used to carry a hardcoded array of six NAMES, which
+// could not be saved: the column is a foreign key to life_areas.
+import { useLifeAreas } from '@/hooks/useLifeAreas'
 
 const PRIORITIES = [
   { value: 'low',    label: 'Low',    color: tokens.text.muted      },
@@ -23,7 +27,6 @@ const STATUSES = [
   { value: 'done',        label: 'Done'        },
 ]
 
-const LIFE_AREAS = ['Work', 'Health', 'Learning', 'Finance', 'Family', 'Social']
 
 // Convert ISO timestamp to datetime-local value (YYYY-MM-DDTHH:MM)
 function toDatetimeLocal(iso) {
@@ -34,6 +37,8 @@ function toDatetimeLocal(iso) {
 }
 
 export default function TaskForm({ task, onSave, onCancel, loading }) {
+  const { lifeAreas } = useLifeAreas()
+
   const [form, setForm] = useState({
     title:             task?.title             ?? '',
     description:       task?.description       ?? '',
@@ -41,7 +46,7 @@ export default function TaskForm({ task, onSave, onCancel, loading }) {
     priority:          task?.priority          ?? 'medium',
     due_date:          task?.due_date          ?? '',
     scheduled_at:      toDatetimeLocal(task?.scheduled_at) ?? '',
-    area:              task?.area              ?? '',
+    life_area_id:      task?.life_area_id      ?? '',
     estimated_minutes: task?.estimated_minutes ?? '',
     tags:              task?.tags              ?? [],
     tagInput:          '',
@@ -68,6 +73,10 @@ export default function TaskForm({ task, onSave, onCancel, loading }) {
       scheduled_at:      form.scheduled_at ? new Date(form.scheduled_at).toISOString() : null,
       tags:              form.tags,
       estimated_minutes: form.estimated_minutes ? Number(form.estimated_minutes) : null,
+      // This was missing, so the Life Area chips highlighted when you clicked
+      // them and were then dropped on save. Nothing errored; the task simply
+      // arrived with no life area, every time.
+      life_area_id:      form.life_area_id || null,
     })
   }
 
@@ -181,18 +190,18 @@ export default function TaskForm({ task, onSave, onCancel, loading }) {
           Life Area
         </Typography>
         <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 0.75 }}>
-          {LIFE_AREAS.map((a) => (
+          {lifeAreas.map((a) => (
             <Chip
-              key={a}
-              label={a}
+              key={a.id}
+              label={a.name}
               size="small"
-              onClick={() => set('area', form.area === a ? '' : a)}
+              onClick={() => set('life_area_id', form.life_area_id === a.id ? '' : a.id)}
               sx={{
                 cursor: 'pointer',
-                bgcolor: form.area === a ? alpha(tokens.gold[400], 0.15) : tokens.bg.overlay,
-                border: `1px solid ${form.area === a ? alpha(tokens.gold[400], 0.4) : tokens.border.default}`,
-                color: form.area === a ? tokens.gold[400] : tokens.text.secondary,
-                fontWeight: form.area === a ? 600 : 400,
+                bgcolor: form.life_area_id === a.id ? alpha(a.color || tokens.gold[400], 0.15) : tokens.bg.overlay,
+                border: `1px solid ${form.life_area_id === a.id ? alpha(a.color || tokens.gold[400], 0.4) : tokens.border.default}`,
+                color: form.life_area_id === a.id ? (a.color || tokens.gold[400]) : tokens.text.secondary,
+                fontWeight: form.life_area_id === a.id ? 600 : 400,
               }}
             />
           ))}

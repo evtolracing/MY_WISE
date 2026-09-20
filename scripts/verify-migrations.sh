@@ -73,7 +73,7 @@ for f in $(ls supabase/migrations/*.sql | sort); do
   fi
 done
 
-for suite in entitlements credits models retirement hardening long-context plus journey practice practice-hardening knowledge-files calendar-feed task-proposals memory-wiring; do
+for suite in entitlements credits models retirement hardening long-context plus journey practice practice-hardening knowledge-files calendar-feed task-proposals memory-wiring agent-schedule webhook-delivery; do
   f="scripts/test-$suite.sql"
   [ -f "$f" ] || continue
   echo "→ running $suite tests"

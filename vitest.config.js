@@ -18,6 +18,16 @@ export default defineConfig({
       '@': resolve(__dirname, './mywise/src'),
     },
   },
+  // The automatic JSX runtime, so a .jsx module under test does not need
+  // `import React` at the top of the file it lives in. Without this esbuild
+  // falls back to the classic transform, emits React.createElement, and any
+  // test that imports lib/markdown.jsx dies with "React is not defined" —
+  // which says nothing at all about the renderer it was trying to test.
+  //
+  // This config is deliberately plugin-free (no @vitejs/plugin-react): the
+  // tests here read source and exercise pure functions, none of them mount a
+  // component, and Fast Refresh in a test run is dead weight.
+  esbuild: { jsx: 'automatic' },
   test: {
     include: ['mywise/src/**/*.test.{js,jsx}'],
     environment: 'node',

@@ -11,6 +11,10 @@
     }
   ],
   "rewrites": [
-    { "source": "/((?!assets/).*)", "destination": "/index.html" }
+    { "source": "/((?!assets/|api/).*)", "destination": "/index.html" }
+  ],
+  "crons": [
+    { "path": "/api/sweep-agents",   "schedule": "*/5 * * * *" },
+    { "path": "/api/sweep-webhooks", "schedule": "* * * * *" }
   ]
 }

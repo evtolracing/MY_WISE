@@ -18,7 +18,12 @@ const SCHEDULE_PRESETS = [
   { label: 'Every evening 8pm',  cron: '0 20 * * *'  },
   { label: 'Every Sunday 6pm',   cron: '0 18 * * 0'  },
   { label: 'Every Monday 9am',   cron: '0 9 * * 1'   },
-  { label: 'Every 2 weeks Mon',  cron: '0 9 * * 1/2' },
+  // "Every 2 weeks Mon" used to sit here as `0 9 * * 1/2`, which is not
+  // fortnightly and cannot be: cron has no concept of alternating weeks.
+  // `1/2` means "from Monday, every second weekday" — Mon, Wed, Fri, Sun.
+  // A menu entry that does something other than what it says is worse than
+  // not offering it, so it is replaced by one cron can actually express.
+  { label: 'Weekdays 8am',       cron: '0 8 * * 1-5' },
   { label: 'Custom…',            cron: 'custom'       },
 ]
 

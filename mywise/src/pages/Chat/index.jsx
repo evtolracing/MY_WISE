@@ -1,4 +1,5 @@
 import { useRef, useEffect, useState } from 'react'
+import { useSearchParams } from 'react-router-dom'
 import { Box, Typography, IconButton, Tooltip, useMediaQuery } from '@mui/material'
 import { MenuOpenRounded, MenuRounded, ContentCopyRounded } from '@mui/icons-material'
 import { motion, AnimatePresence } from 'framer-motion'
@@ -16,11 +17,56 @@ export default function ChatPage() {
   const [sidebarOpen, setSidebarOpen] = useState(!isMobile)
   const bottomRef = useRef(null)
 
+  // ── Handing a conversation over from the header bar ──────────────────────
+  //
+  // "Open in chat" on the header bar's answer card navigates to /chat?c=<id>
+  // so the thread you started up there continues here instead of restarting.
+  //
+  // The id is consumed ONCE and then stripped from the URL, which matters for
+  // two reasons: picking a different conversation in the sidebar would
+  // otherwise leave a stale ?c= in the address bar pointing at a conversation
+  // you are no longer in, and a refresh would drag you back into the handed-
+  // over thread forever. replace: true keeps it out of the back stack too, so
+  // Back goes where you came from rather than re-opening the same thread.
+  const [searchParams, setSearchParams] = useSearchParams()
+  const handedOver = searchParams.get('c')
+  const [initialConvId] = useState(handedOver)
+  // Which handoff has been dealt with. A ref rather than the mount-time id,
+  // because the same conversation can be handed over more than once: open A
+  // from the bar, start a new conversation here, ask a follow-up in the bar
+  // (still thread A) and hand it over again. Comparing against the mount
+  // value said "already loaded" and silently dropped it, leaving the user in
+  // the empty conversation with no way back but a reload.
+  const consumedRef = useRef(null)
+
   const {
     messages, streaming, activeTools, loading,
     conversationId, sendMessage, stopStreaming,
     newConversation, loadConversation,
-  } = useChat()
+  } = useChat(initialConvId)
+
+  // Held in a ref because loadConversation is rebuilt whenever the active
+  // conversation changes; as a dependency it would re-run this effect after
+  // the load it just did.
+  const loadRef = useRef(loadConversation)
+  useEffect(() => { loadRef.current = loadConversation })
+
+  useEffect(() => {
+    // Cleared as soon as the parameter is gone, so handing the SAME
+    // conversation over again later is honoured rather than treated as the
+    // one already dealt with.
+    if (!handedOver) { consumedRef.current = null; return }
+    if (consumedRef.current === handedOver) return
+    consumedRef.current = handedOver
+
+    // On a fresh mount useChat already opened this id, so loading it again
+    // would be a wasted round trip. Every other case needs the explicit load:
+    // being handed a thread while ALREADY on /chat does not change the path,
+    // so nothing remounts.
+    const alreadyOpen = handedOver === initialConvId && handedOver === conversationId
+    if (!alreadyOpen) loadRef.current(handedOver)
+    setSearchParams({}, { replace: true })
+  }, [handedOver, initialConvId, conversationId, setSearchParams])
 
   useEffect(() => {
     bottomRef.current?.scrollIntoView({ behavior: 'smooth' })

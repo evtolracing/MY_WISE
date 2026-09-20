@@ -19,6 +19,7 @@ import { palette } from '@/lib/palette'
 import { useTaskProposals } from '@/hooks/useTaskProposals'
 import TaskProposalSheet from '@/components/wise/TaskProposalSheet'
 import { useConfirm } from '@/hooks/useConfirm'
+import { useOpenOnArrival } from '@/hooks/useOpenOnArrival'
 
 const AREA_COLORS = palette(() => ({
   Work: tokens.gold[400], Health: tokens.sage[400],
@@ -49,6 +50,9 @@ export default function GoalsPage() {
     : 0
 
   const openCreate = () => { setEditingGoal(null); setDrawerOpen(true) }
+
+  // "New …" from the ⌘K box arrives as ?new=1; consumed once, then stripped.
+  useOpenOnArrival('new', openCreate)
   const openEdit   = (goal) => { setEditingGoal(goal); setDrawerOpen(true) }
 
   const handleSave = (data) => {
