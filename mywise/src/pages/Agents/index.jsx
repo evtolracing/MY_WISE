@@ -16,6 +16,7 @@ import { WiseDrawer } from '@/components/common/WiseDrawer'
 import { SpringCounter } from '@/components/common/SpringAnimations'
 import { useStaggerAnimation } from '@/lib/entrance'
 import { palette } from '@/lib/palette'
+import { useConfirm } from '@/hooks/useConfirm'
 
 const CATEGORY_COLORS = palette(() => ({
   productivity: tokens.gold[400],
@@ -108,6 +109,7 @@ function TemplateCard({ template, onAdd, alreadyAdded }) {
 // ─── Main Agents page ─────────────────────────────────────────────────────────
 export default function AgentsPage() {
   const containerRef = useStaggerAnimation()
+  const { confirm, dialog: confirmDialog } = useConfirm()
   const [tab, setTab]             = useState(0)  // 0=My Agents, 1=Templates
   const [search, setSearch]       = useState('')
   const [drawerOpen, setDrawerOpen] = useState(false)
@@ -257,7 +259,11 @@ export default function AgentsPage() {
                       agent={agent}
                       onRun={handleRun}
                       onEdit={(a) => { setEditingAgent(a); setDrawerOpen(true) }}
-                      onDelete={deleteAgent}
+                      onDelete={(id) => confirm({
+                        title: `Delete "${agent.name}"?`,
+                        body: 'Its run history goes with it, and anything it was scheduled to do stops. This cannot be undone.',
+                        onConfirm: () => deleteAgent(id),
+                      })}
                       onToggle={toggleAgent}
                       isRunning={runningId === agent.id}
                     />
@@ -340,6 +346,8 @@ export default function AgentsPage() {
         />
       </WiseDrawer>
 
+
+      {confirmDialog}
     </Box>
   )
 }

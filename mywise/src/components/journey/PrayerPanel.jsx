@@ -233,7 +233,7 @@ export default function PrayerPanel() {
         body="This takes it off the list entirely. To keep the record, mark it answered or laid down instead."
         confirmLabel="Remove"
         destructive
-        onCancel={() => setConfirm(null)}
+        onClose={() => setConfirm(null)}
         onConfirm={() => { actions.remove.mutate(confirm.id); setConfirm(null) }}
       />
     </Stack>

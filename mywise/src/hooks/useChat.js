@@ -15,11 +15,22 @@ function makeId() {
 // ─── Build context object injected into WISE system prompt ───────────────────
 async function buildContext(userId) {
   try {
-    const [profileRes, tasksRes, eventsRes, goalsRes] = await Promise.allSettled([
+    const [profileRes, tasksRes, eventsRes, goalsRes, memoriesRes] = await Promise.allSettled([
       db.profile.get(userId),
       supabase.from('tasks').select('id,title,status,priority,due_date,scheduled_at').neq('status','done').neq('status','cancelled').order('priority').limit(30),
       supabase.from('events').select('title,start_at,end_at').gte('start_at', new Date().toISOString()).order('start_at').limit(8),
       supabase.from('goals').select('title,progress,status').eq('status','active').limit(6),
+      // The whole point of the Memory page, and it was missing.
+      //
+      // Until now this fetched four things and buildSystemPrompt destructured
+      // the same four. Nothing anywhere put a memory in front of the model —
+      // not this context, not a tool, not the prompt. Somebody could save "I
+      // am allergic to shellfish" and WISE would suggest a seafood place that
+      // afternoon.
+      //
+      // Ordered by the RPC: long-term first, then importance. Thirty is what
+      // the prompt renders; the assistant has search_memory for the rest.
+      supabase.rpc('recall_memories', { p_limit: 30 }),
     ])
 
     return {
@@ -27,9 +38,12 @@ async function buildContext(userId) {
       tasks:   tasksRes.status   === 'fulfilled' ? tasksRes.value.data  : [],
       events:  eventsRes.status  === 'fulfilled' ? eventsRes.value.data : [],
       goals:   goalsRes.status   === 'fulfilled' ? goalsRes.value.data  : [],
+      // allSettled throughout, so a database that has not run the memory
+      // migration yet costs the memories and nothing else. Chat keeps working.
+      memories: memoriesRes.status === 'fulfilled' ? (memoriesRes.value.data ?? []) : [],
     }
   } catch {
-    return { profile: null, tasks: [], events: [], goals: [] }
+    return { profile: null, tasks: [], events: [], goals: [], memories: [] }
   }
 }
 

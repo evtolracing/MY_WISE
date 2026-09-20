@@ -18,6 +18,7 @@ import DocumentUploadButton from '@/components/documents/DocumentUploadButton'
 import { palette } from '@/lib/palette'
 import { useTaskProposals } from '@/hooks/useTaskProposals'
 import TaskProposalSheet from '@/components/wise/TaskProposalSheet'
+import { useConfirm } from '@/hooks/useConfirm'
 
 const AREA_COLORS = palette(() => ({
   Work: tokens.gold[400], Health: tokens.sage[400],
@@ -62,6 +63,7 @@ export default function GoalsPage() {
 
   // Breaking a milestone (or a whole goal) into tasks. The proposal is held
   // in the hook and shown in the sheet; nothing is written until Add.
+  const { confirm, dialog: confirmDialog } = useConfirm()
   const proposals = useTaskProposals()
   const [applying, setApplying] = useState(false)
 
@@ -213,7 +215,11 @@ export default function GoalsPage() {
               <GoalCard
                 goal={goal}
                 onEdit={openEdit}
-                onDelete={deleteGoal}
+                onDelete={(id) => confirm({
+                  title: `Delete "${goal.title}"?`,
+                  body: 'Its milestones go with it, and any tasks linked to them lose that link. This cannot be undone.',
+                  onConfirm: () => deleteGoal(id),
+                })}
                 onToggleMilestone={toggleMilestone}
                 onAddMilestone={addMilestone}
                 onGenerate={handleGenerate}
@@ -240,6 +246,8 @@ export default function GoalsPage() {
           onCancel={() => { setDrawerOpen(false); setEditingGoal(null) }}
         />
       </WiseDrawer>
+
+      {confirmDialog}
 
       {/* Review before anything is created. */}
       <TaskProposalSheet

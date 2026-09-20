@@ -1,44 +1,34 @@
-import { Box, Typography, IconButton, Divider, alpha } from '@mui/material'
+import { Box, Typography, IconButton, Divider, alpha, CircularProgress } from '@mui/material'
 import { CloseRounded, DoneAllRounded, FiberManualRecordRounded } from '@mui/icons-material'
 import { motion, AnimatePresence } from 'framer-motion'
 import * as ScrollArea from '@radix-ui/react-scroll-area'
+import { useNavigate } from 'react-router-dom'
 import { useUIStore } from '@/store/ui'
 import { tokens } from '@/theme'
 import { formatDistanceToNow } from 'date-fns'
+import { useNotifications, iconFor } from '@/hooks/useNotifications'
 
-// Mock notifications — replace with real Supabase data in Stage 2
-const MOCK_NOTIFICATIONS = [
-  {
-    id: '1',
-    type: 'agent',
-    title: 'Morning Briefing Ready',
-    body: 'Your daily briefing has been prepared by WISE Agent.',
-    read: false,
-    created_at: new Date(Date.now() - 1000 * 60 * 5).toISOString(),
-    icon: '🤖',
-  },
-  {
-    id: '2',
-    type: 'task',
-    title: 'Task Due Soon',
-    body: 'Q2 Planning document is due in 2 hours.',
-    read: false,
-    created_at: new Date(Date.now() - 1000 * 60 * 30).toISOString(),
-    icon: '✓',
-  },
-  {
-    id: '3',
-    type: 'goal',
-    title: 'Weekly Goal Check-in',
-    body: 'You\'ve completed 4 of 7 tasks toward your fitness goal.',
-    read: true,
-    created_at: new Date(Date.now() - 1000 * 60 * 60 * 2).toISOString(),
-    icon: '🎯',
-  },
-]
+// MOCK_NOTIFICATIONS lived here: three invented rows, a hardcoded "2 unread",
+// a mark-all-read button with no onClick, and rows with a pointer cursor and
+// no handler. All of it sat in front of a real `notifications` table that
+// reminders and agents have been writing to the whole time.
 
 export default function NotificationsPanel() {
   const { notificationsOpen, toggleNotifications } = useUIStore()
+  const navigate = useNavigate()
+  const {
+    notifications, unread, isLoading, markRead, markAllRead, markingAll,
+  } = useNotifications()
+
+  // Opening one marks it read and follows it, when it has somewhere to go.
+  // `action_url` is a column the table has always had and nothing ever read.
+  const open = (n) => {
+    if (!n.read) markRead(n.id)
+    if (n.action_url) {
+      toggleNotifications()
+      navigate(n.action_url)
+    }
+  }
 
   return (
     <AnimatePresence>
@@ -102,14 +92,26 @@ export default function NotificationsPanel() {
                   Notifications
                 </Typography>
                 <Typography variant="caption">
-                  2 unread
+                  {isLoading
+                    ? 'Loading…'
+                    : unread === 0
+                      ? 'All caught up'
+                      : `${unread} unread`}
                 </Typography>
               </Box>
               <Box sx={{ display: 'flex', gap: 0.5 }}>
-                <IconButton size="small">
-                  <DoneAllRounded sx={{ fontSize: 16, color: tokens.text.muted }} />
+                <IconButton
+                  size="small"
+                  onClick={() => markAllRead()}
+                  disabled={unread === 0 || markingAll}
+                  aria-label="Mark all as read"
+                  title="Mark all as read"
+                >
+                  {markingAll
+                    ? <CircularProgress size={14} sx={{ color: tokens.text.muted }} />
+                    : <DoneAllRounded sx={{ fontSize: 16, color: tokens.text.muted }} />}
                 </IconButton>
-                <IconButton size="small" onClick={toggleNotifications}>
+                <IconButton size="small" onClick={toggleNotifications} aria-label="Close notifications">
                   <CloseRounded sx={{ fontSize: 16 }} />
                 </IconButton>
               </Box>
@@ -119,10 +121,36 @@ export default function NotificationsPanel() {
             <ScrollArea.Root style={{ flex: 1, overflow: 'hidden' }}>
               <ScrollArea.Viewport style={{ height: '100%', maxHeight: 400 }}>
                 <Box sx={{ py: 1 }}>
-                  {MOCK_NOTIFICATIONS.map((n, i) => (
+                  {isLoading && (
+                    <Box sx={{ py: 4, display: 'flex', justifyContent: 'center' }}>
+                      <CircularProgress size={20} sx={{ color: tokens.gold[400] }} />
+                    </Box>
+                  )}
+
+                  {!isLoading && notifications.length === 0 && (
+                    <Box sx={{ py: 5, px: 3, textAlign: 'center' }}>
+                      <Typography sx={{ fontSize: '0.88rem', color: tokens.text.primary }}>
+                        Nothing here yet
+                      </Typography>
+                      <Typography variant="caption" sx={{ display: 'block', mt: 0.5 }}>
+                        Reminders and anything your agents want you to know will arrive here.
+                      </Typography>
+                    </Box>
+                  )}
+
+                  {notifications.map((n, i) => (
                     <Box key={n.id}>
                       <Box
+                        component="button"
+                        type="button"
+                        onClick={() => open(n)}
+                        aria-label={n.title}
                         sx={{
+                          width: '100%',
+                          textAlign: 'left',
+                          border: 'none',
+                          font: 'inherit',
+                          color: 'inherit',
                           px: 2.5,
                           py: 1.75,
                           display: 'flex',
@@ -147,7 +175,7 @@ export default function NotificationsPanel() {
                             flexShrink: 0,
                           }}
                         >
-                          {n.icon}
+                          {iconFor(n.type)}
                         </Box>
                         <Box sx={{ flex: 1, overflow: 'hidden' }}>
                           <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.75, mb: 0.25 }}>
@@ -185,7 +213,7 @@ export default function NotificationsPanel() {
                           </Typography>
                         </Box>
                       </Box>
-                      {i < MOCK_NOTIFICATIONS.length - 1 && <Divider />}
+                      {i < notifications.length - 1 && <Divider />}
                     </Box>
                   ))}
                 </Box>
@@ -209,15 +237,14 @@ export default function NotificationsPanel() {
                 textAlign: 'center',
               }}
             >
-              <Typography
-                sx={{
-                  fontSize: '0.78rem',
-                  color: tokens.gold[400],
-                  cursor: 'pointer',
-                  '&:hover': { color: tokens.gold[300] },
-                }}
-              >
-                View all notifications
+              {/* Was "View all notifications", styled as a link, with no
+                  onClick and no route behind it — there is no notifications
+                  page to go to. A caption that tells you what you are looking
+                  at beats an affordance that lies. */}
+              <Typography variant="caption">
+                {notifications.length >= 50
+                  ? 'Showing the 50 most recent'
+                  : `${notifications.length} notification${notifications.length === 1 ? '' : 's'}`}
               </Typography>
             </Box>
           </motion.div>

@@ -300,6 +300,64 @@ No task IDs needed — it finds and updates them automatically. ALWAYS use this 
     },
   },
   {
+    name: 'save_memory',
+    description:
+      'Remember something durable about this person so you still know it in a month. ' +
+      'Call it when they tell you something true about themselves, their situation, their ' +
+      'preferences or the people around them — and ALWAYS when they say "remember that…".\n' +
+      'Save the FACT, not the conversation: "Sister is called Maya and lives in Leeds", not ' +
+      '"user mentioned their sister". Do not save what is already in the list of what you know. ' +
+      'Do not save passing detail that will be untrue next week unless it is genuinely useful ' +
+      'until then, and mark that short-term. Never save anything they would be unhappy to see ' +
+      'written down and shown back to them.',
+    input_schema: {
+      type: 'object',
+      properties: {
+        content: {
+          type: 'string',
+          description:
+            'The fact, in one plain sentence, written so it makes sense on its own a year from ' +
+            'now. No pronouns without an antecedent, no "today", no "as mentioned".',
+        },
+        category: {
+          type: 'string',
+          enum: ['identity', 'goal', 'preference', 'relationship', 'context', 'health', 'work'],
+          description: 'identity = who they are. context = current circumstances, usually short-lived.',
+        },
+        importance: {
+          type: 'number',
+          description:
+            '1-10. Be honest: 8+ is for things that change how you answer almost anything ' +
+            '(a health condition, a child\'s name). 3 or 4 is plenty for a mild preference.',
+        },
+        term: {
+          type: 'string',
+          enum: ['short', 'long'],
+          description:
+            'Omit unless sure. short = true for weeks, not years, and expires by itself. ' +
+            'Anything about who they are is long.',
+        },
+      },
+      required: ['content'],
+    },
+  },
+  {
+    name: 'search_memory',
+    description:
+      'Look through everything you have remembered about this person. The system prompt lists ' +
+      'the most important memories, but not all of them — use this when they refer to something ' +
+      'you feel you should know and it is not in that list, BEFORE saying you do not know. ' +
+      'Matches on words, so search a distinctive one rather than a whole question.',
+    input_schema: {
+      type: 'object',
+      properties: {
+        query: { type: 'string', description: 'A distinctive word or phrase, e.g. "Maya", "gluten".' },
+        limit: { type: 'number', description: 'Default 10.' },
+      },
+      required: ['query'],
+    },
+  },
+  {
     name: 'create_spiritual_path',
     description:
       'Create a multi-day spiritual path: a named journey with one step per day, each holding a ' +
@@ -363,7 +421,7 @@ No task IDs needed — it finds and updates them automatically. ALWAYS use this 
 // ─── WISE System Prompt ───────────────────────────────────────────────────────
 function buildSystemPrompt(context) {
   const now = new Date().toISOString()
-  const { profile, tasks, events, goals } = context
+  const { profile, tasks, events, goals, memories } = context
 
   return `You are WISE — an exceptionally intelligent, deeply personal AI life assistant. You are not a generic chatbot. You are ${profile?.name || 'the user'}'s private intelligence — a trusted advisor who knows their life, priorities, and goals intimately.
 
@@ -388,6 +446,20 @@ ${events?.slice(0, 5).map(e => `- ${e.title}: ${e.start_at}`).join('\n') || 'No 
 ## Active Goals
 ${goals?.slice(0, 6).map(g => `- ${g.title} (${g.progress}% complete)`).join('\n') || 'No goals loaded'}
 
+## What you know about them
+${memories?.length
+  ? memories.slice(0, 30).map((m: { category: string; content: string }) => `- [${m.category}] ${m.content}`).join('\n')
+  : 'Nothing remembered yet.'}
+
+These are things ${profile?.name || 'the user'} has told you, or asked you to
+remember, in earlier conversations. Treat them as true and current, and USE
+them — this is the difference between an assistant that knows someone and one
+that asks the same question every week. Do not recite them back unprompted, and
+do not say "according to my memory"; just behave like someone who remembers.
+
+If something here is contradicted by what they say now, believe what they say
+now, and call save_memory to correct it.
+
 ## Your Capabilities
 You have tools to take real actions:
 - create_task / get_tasks / update_task / delete_task — full CRUD on the user's task list. Use update_task to reschedule, reprioritize, rename, or change status. Set scheduled_at for specific time slots.
@@ -397,6 +469,8 @@ You have tools to take real actions:
 - set_reminder — schedule notifications
 - search_web — find current information
 - search_knowledge_base — the person's OWN imported scripture and spiritual texts
+- save_memory — remember a durable fact about them
+- search_memory — look up something remembered that is not in the list above
 - create_spiritual_path / create_mission — build a journey or a single challenge
 
 When a user says something that implies an action ("remind me to...", "add that to my tasks", "reschedule my 3pm to 5pm", "move all my tasks to tomorrow"), USE THE APPROPRIATE TOOL — don't just acknowledge it. Take the action, then confirm what you did.
@@ -1071,6 +1145,69 @@ async function executeTool(toolName, toolInput, supabaseClient, userId) {
         }
       } catch (err) {
         return { success: false, error: `Search failed: ${err.message}` }
+      }
+    }
+
+    // ── Memory ─────────────────────────────────────────────────────────────
+
+    case 'save_memory': {
+      const content = String(toolInput.content ?? '').trim()
+      if (!content) return { success: false, error: 'Nothing to remember' }
+
+      // Everything about shaping this — trimming, clamping importance,
+      // inferring the term, and treating a repeat as emphasis rather than a
+      // unique-constraint error — lives in the `remember` SQL function, so a
+      // memory saved here and one saved from the Memory page end up identical.
+      const { data, error } = await supabaseClient.rpc('remember', {
+        p_content:    content,
+        p_category:   toolInput.category ?? 'context',
+        p_importance: Number(toolInput.importance) || 5,
+        p_term:       toolInput.term ?? null,
+        p_source:     'chat',
+      })
+
+      if (error) {
+        console.error('[chat] save_memory failed', error)
+        return { success: false, error: error.message }
+      }
+
+      return {
+        success: true,
+        memory_id: data,
+        // Said back to the model, not to the user. Without it a model that has
+        // just saved something tends to announce it, and "I've made a note of
+        // that!" after every sentence is exhausting.
+        note: 'Saved. Do not announce this; just use it from now on.',
+      }
+    }
+
+    case 'search_memory': {
+      const query = String(toolInput.query ?? '').trim()
+      if (!query) return { success: false, error: 'A query is required' }
+
+      const { data, error } = await supabaseClient.rpc('search_memories', {
+        p_query: query,
+        p_limit: Number(toolInput.limit) || 10,
+      })
+      if (error) return { success: false, error: error.message }
+
+      const rows = data ?? []
+
+      // Counted as a reference, which is what promotes a well-used short-term
+      // memory to a permanent one. This is the ONLY place access_count has
+      // ever been incremented — the function that does it was written in March
+      // and never called by anything.
+      if (rows.length) {
+        await supabaseClient.rpc('touch_memories', { p_ids: rows.map((r: { id: string }) => r.id) })
+      }
+
+      return {
+        success: true,
+        found: rows.length,
+        memories: rows.map((r: { content: string; category: string }) => ({ content: r.content, category: r.category })),
+        note: rows.length
+          ? 'Use these as fact. Do not say "according to my memory".'
+          : 'Nothing remembered about that. Say so plainly rather than guessing.',
       }
     }
 

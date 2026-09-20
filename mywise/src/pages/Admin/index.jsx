@@ -21,6 +21,7 @@ import { useIsAdmin } from '@/hooks/useBilling'
 import { formatMicros, dollarsToMicros } from '@/lib/plans'
 import PricingTab from './PricingTab'
 import ModelsTab from './ModelsTab'
+import { useConfirm } from '@/hooks/useConfirm'
 
 async function adminCall(action, args = {}) {
   // invokeFunction reads the JSON body off a non-2xx, which supabase-js
@@ -304,6 +305,7 @@ function AccountsTab() {
 function GrantsTab() {
   const qc = useQueryClient()
   const [dialogOpen, setDialogOpen] = useState(false)
+  const { confirm, dialog: confirmDialog } = useConfirm()
 
   const { data, isLoading } = useQuery({
     queryKey: ['admin_grants'],
@@ -376,7 +378,12 @@ function GrantsTab() {
                     {!g.revoked_at && (
                       <Tooltip title="Revoke">
                         <IconButton size="small" disabled={revoke.isPending}
-                          onClick={() => revoke.mutate(g.id)}>
+                          onClick={() => confirm({
+                            title: `Revoke ${g.plan} for ${g.email ?? 'this account'}?`,
+                            body: 'They drop back to whatever they are actually paying for, immediately.',
+                            confirmLabel: 'Revoke',
+                            onConfirm: () => revoke.mutate(g.id),
+                          })}>
                           <BlockRounded sx={{ fontSize: 16, color: tokens.text.muted }} />
                         </IconButton>
                       </Tooltip>
@@ -404,6 +411,8 @@ function GrantsTab() {
           qc.invalidateQueries({ queryKey: ['admin_accounts'] })
         }}
       />
+
+      {confirmDialog}
     </Box>
   )
 }

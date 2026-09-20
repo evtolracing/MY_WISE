@@ -131,7 +131,7 @@ export default function PathsPanel() {
         body="The path and all its days will be removed. Your journal entries stay."
         confirmLabel="Delete"
         destructive
-        onCancel={() => setConfirm(null)}
+        onClose={() => setConfirm(null)}
         onConfirm={() => {
           actions.deletePath.mutate(confirm.id)
           setConfirm(null)
@@ -392,7 +392,7 @@ function ShareButton({ path }) {
         body="The link stops working for anyone you sent it to. You can share again later, but they will need the new link."
         confirmLabel="Stop sharing"
         destructive
-        onCancel={() => setConfirming(false)}
+        onClose={() => setConfirming(false)}
         onConfirm={() => { revoke.mutate(path.id); setConfirming(false) }}
       />
     </>

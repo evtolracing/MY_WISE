@@ -16,6 +16,7 @@ import { auth } from '@/lib/supabase'
 import { toast } from '@/lib/toast'
 import { SpringCard } from '@/components/common/SpringAnimations'
 import { useStaggerAnimation } from '@/lib/entrance'
+import { useConfirm } from '@/hooks/useConfirm'
 
 // ─── Available integration catalog ──────────────────────────────────────────────
 const INTEGRATION_CATALOG = [
@@ -233,6 +234,7 @@ function WebhookForm({ onSave, onCancel }) {
 // ─── Main Integrations page ──────────────────────────────────────────────────────
 export default function IntegrationsPage() {
   const containerRef = useStaggerAnimation()
+  const { confirm, dialog: confirmDialog } = useConfirm()
   const [addingWebhook, setAddingWebhook] = useState(false)
 
   const { integrations, disconnectIntegration, toggleSync } = useIntegrations()
@@ -373,7 +375,12 @@ export default function IntegrationsPage() {
                     onChange={(e) => toggleWebhook({ id: wh.id, active: e.target.checked })}
                     sx={{ '& .MuiSwitch-thumb': { bgcolor: wh.active ? tokens.gold[400] : undefined } }}
                   />
-                  <IconButton size="small" onClick={() => deleteWebhook(wh.id)} sx={{ color: tokens.text.muted }}>
+                  <IconButton size="small" sx={{ color: tokens.text.muted }}
+                    onClick={() => confirm({
+                      title: `Delete the webhook "${wh.name}"?`,
+                      body: 'Nothing will be sent to that URL again until you add it back.',
+                      onConfirm: () => deleteWebhook(wh.id),
+                    })}>
                     <DeleteRounded sx={{ fontSize: 14 }} />
                   </IconButton>
                 </Box>
@@ -382,6 +389,8 @@ export default function IntegrationsPage() {
           </Box>
         )}
       </Box>
+
+      {confirmDialog}
     </Box>
   )
 }

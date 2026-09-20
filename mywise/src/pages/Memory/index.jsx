@@ -16,6 +16,7 @@ import {
 } from '@/hooks/useMemory'
 import { useStaggerAnimation } from '@/lib/entrance'
 import KnowledgeBase from '@/components/memory/KnowledgeBase'
+import { useConfirm } from '@/hooks/useConfirm'
 
 function ExpiryBadge({ expiresAt }) {
   if (!expiresAt) return null
@@ -168,6 +169,7 @@ function AddMemoryForm({ onSave, onCancel }) {
 
 export default function MemoryPage() {
   const containerRef = useStaggerAnimation()
+  const { confirm, dialog: confirmDialog } = useConfirm()
   const [search, setSearch] = useState('')
   const [catFilter, setCatFilter] = useState('all')
   const [adding, setAdding] = useState(false)
@@ -255,7 +257,15 @@ export default function MemoryPage() {
             ) : (
               <Box sx={{ display: 'flex', flexDirection: 'column', gap: 0.75 }}>
                 <AnimatePresence>
-                  {filteredShort.map((m) => <MemoryCard key={m.id} memory={m} onDelete={deleteMemory} onPromote={promoteMemory} onDemote={demoteMemory} />)}
+                  {filteredShort.map((m) => (
+                    <MemoryCard key={m.id} memory={m} onPromote={promoteMemory} onDemote={demoteMemory}
+                      onDelete={(id) => confirm({
+                        title: 'Forget this?',
+                        body: `WISE will no longer know: "${m.content}"`,
+                        confirmLabel: 'Forget',
+                        onConfirm: () => deleteMemory(id),
+                      })} />
+                  ))}
                 </AnimatePresence>
               </Box>
             )}
@@ -273,7 +283,15 @@ export default function MemoryPage() {
             ) : (
               <Box sx={{ display: 'flex', flexDirection: 'column', gap: 0.75 }}>
                 <AnimatePresence>
-                  {filteredLong.map((m) => <MemoryCard key={m.id} memory={m} onDelete={deleteMemory} onPromote={promoteMemory} onDemote={demoteMemory} />)}
+                  {filteredLong.map((m) => (
+                    <MemoryCard key={m.id} memory={m} onPromote={promoteMemory} onDemote={demoteMemory}
+                      onDelete={(id) => confirm({
+                        title: 'Forget this?',
+                        body: `WISE will no longer know: "${m.content}"`,
+                        confirmLabel: 'Forget',
+                        onConfirm: () => deleteMemory(id),
+                      })} />
+                  ))}
                 </AnimatePresence>
               </Box>
             )}
@@ -296,11 +314,18 @@ export default function MemoryPage() {
           <Typography sx={{ fontSize: '0.75rem', fontWeight: 700, color: tokens.text.muted, textTransform: 'uppercase', letterSpacing: '0.06em' }}>How WISE Memory works</Typography>
         </Box>
         <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', sm: '1fr 1fr' }, gap: 1 }}>
+          {/* These four described behaviour no code performed. Auto-extraction
+              was a function nothing called; expiry was never scheduled, only
+              hidden by a filter; auto-promotion depended on a counter that was
+              never incremented; and WISE was never shown a memory at all.
+              All four are now true — but the wording says what happens, not
+              what would be nice, because a page that overstates itself is how
+              this went unnoticed for months. */}
           {[
-            ['💬', 'WISE extracts facts from every conversation automatically.'],
-            ['⏱️', 'Short-term: temporary context that expires in 7 days.'],
-            ['🧠', 'Long-term: core identity facts that persist forever.'],
-            ['↑',  'Short-term memories auto-promote to long-term if referenced 3+ times.'],
+            ['💬', 'Ask WISE to remember something and it will, mid-conversation.'],
+            ['🧠', 'WISE is told your most important memories at the start of every chat.'],
+            ['⏱️', 'Short-term memories are deleted 7 days after they lapse.'],
+            ['↑',  'A short-term memory WISE refers to 3 times becomes long-term.'],
           ].map(([emoji, text], i) => (
             <Box key={i} sx={{ display: 'flex', gap: 1 }}>
               <Typography sx={{ fontSize: '0.85rem', flexShrink: 0 }}>{emoji}</Typography>
@@ -309,6 +334,8 @@ export default function MemoryPage() {
           ))}
         </Box>
       </Box>
+
+      {confirmDialog}
     </Box>
   )
 }

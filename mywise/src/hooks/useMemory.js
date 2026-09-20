@@ -50,7 +50,7 @@ export function inferTerm(category, importance) {
 }
 
 export function useMemory() {
-  const { user, session } = useAuthStore()
+  const { user } = useAuthStore()
   const qc = useQueryClient()
 
   const query = useQuery({
@@ -151,62 +151,19 @@ export function useMemory() {
     onSuccess: () => qc.invalidateQueries({ queryKey: memoryKeys.all }),
   })
 
-  const extractFromConversation = async (conversationText) => {
-    const { data: { session: freshSession } } = await supabase.auth.getSession()
-    const token = freshSession?.access_token ?? session?.access_token
-    if (!token) return 0
-    try {
-      const res = await fetch(
-        `${import.meta.env.VITE_SUPABASE_URL}/functions/v1/chat`,
-        {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
-          body: JSON.stringify({
-            messages: [{
-              role: 'user',
-              content: `Extract important facts about the user from this conversation.
-
-Classify each as:
-- "short": temporary context (today's mood, current situation, something happening this week, recent event)
-- "long": persistent fact (identity, values, goals, relationships, job, health conditions, strong preferences)
-
-Return ONLY JSON: [{ "content": "...", "category": "identity|goal|preference|relationship|context|health|work", "importance": 1-10, "memory_term": "short|long" }]
-
-Return [] if nothing worth remembering.
-
-Conversation:
-${conversationText.slice(0, 3000)}`,
-            }],
-            context: {},
-          }),
-        }
-      )
-      let full = ''
-      const reader = res.body.getReader(); const decoder = new TextDecoder()
-      while (true) {
-        const { done, value } = await reader.read(); if (done) break
-        for (const line of decoder.decode(value, { stream: true }).split('\n')) {
-          if (!line.startsWith('data: ')) continue
-          try { const ev = JSON.parse(line.slice(6)); if (ev.type === 'text') full += ev.delta } catch {
-            // A keep-alive or partial SSE chunk; nothing to parse yet.
-          }
-        }
-      }
-      const memories = JSON.parse(full.replace(/```json|```/g, '').trim())
-      if (memories.length) {
-        await Promise.all(memories.map((m) => {
-          const expires_at = m.memory_term === 'short' ? addDays(new Date(), SHORT_TERM_TTL_DAYS).toISOString() : null
-          return supabase.from('wise_memories').upsert(
-            { user_id: user.id, content: m.content, category: m.category, importance: m.importance,
-              memory_term: m.memory_term ?? 'long', expires_at, source_type: 'chat', confirmed: true },
-            { onConflict: 'content' }
-          )
-        }))
-        qc.invalidateQueries({ queryKey: memoryKeys.all })
-      }
-      return memories.length
-    } catch (err) { console.error('Memory extraction failed:', err); return 0 }
-  }
+  // extractFromConversation lived here and was never called by anything.
+  //
+  // It asked the chat function for JSON in prose, parsed it with no try/catch,
+  // and upserted with `onConflict: 'content'` — a constraint that does not
+  // exist, since the unique key is (user_id, content). So it would have thrown
+  // 42P10 on the first duplicate had anything ever run it.
+  //
+  // Its job is now the assistant's `save_memory` tool, which decides what is
+  // worth keeping while it is reading the conversation rather than afterwards,
+  // returns a validated tool call instead of hopeful JSON, and goes through
+  // the `remember()` function so a repeat strengthens a memory rather than
+  // erroring. Deleted rather than left in place: dead code that looks like a
+  // working feature is what made this one hard to diagnose.
 
   const memories  = query.data ?? []
   const shortTerm = memories.filter((m) => m.memory_term === 'short')
@@ -223,6 +180,5 @@ ${conversationText.slice(0, 3000)}`,
     promoteMemory: promoteMemory.mutate,
     demoteMemory: demoteMemory.mutate,
     updateImportance: updateImportance.mutate,
-    extractFromConversation,
   }
 }

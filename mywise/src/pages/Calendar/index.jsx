@@ -24,6 +24,7 @@ import EventForm from '@/components/calendar/EventForm'
 import TaskDetail from '@/components/tasks/TaskDetail'
 import { WiseDrawer } from '@/components/common/WiseDrawer'
 import { AgentPulse } from '@/components/common/SpringAnimations'
+import { useConfirm } from '@/hooks/useConfirm'
 
 export default function CalendarPage() {
   const navigate = useNavigate()
@@ -39,6 +40,7 @@ export default function CalendarPage() {
   const [viewMode, setViewMode]       = useState('month')
   const [drawerOpen, setDrawerOpen]   = useState(false)
   const [editingEvent, setEditingEvent] = useState(null)
+  const { confirm, dialog: confirmDialog } = useConfirm()
   const [initialSlot, setInitialSlot] = useState(null)
 
   // Popover for event detail
@@ -181,9 +183,15 @@ export default function CalendarPage() {
     const derived = typeof id === 'string' &&
       /^(task|goal|habit|path_step|mission|reminder|review|reading|rhythm|prayer)-/.test(id)
     if (derived) return
-    deleteEvent(id)
+
+    const title = popoverEvent?.title
     setPopoverEvent(null)
     setPopoverAnchor(null)
+    confirm({
+      title: title ? `Delete "${title}"?` : 'Delete this event?',
+      body: 'It is removed from your calendar for good.',
+      onConfirm: () => deleteEvent(id),
+    })
   }
 
   // Was `window.innerWidth > 768`, read once at render and never again — so
@@ -380,6 +388,8 @@ export default function CalendarPage() {
         )}
       </WiseDrawer>
 
+
+      {confirmDialog}
     </Box>
   )
 }

@@ -251,7 +251,7 @@ export default function ReadThroughPanel() {
         body="The plan and its progress go. Your highlights stay."
         confirmLabel="Delete"
         destructive
-        onCancel={() => setConfirm(null)}
+        onClose={() => setConfirm(null)}
         onConfirm={() => { remove.mutate(confirm.id); setConfirm(null) }}
       />
     </Stack>

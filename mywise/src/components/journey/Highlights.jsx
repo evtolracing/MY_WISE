@@ -183,7 +183,7 @@ export default function HighlightsPanel({ onOpenLectio }) {
         body="It comes out of your saved passages and any sets it is in. The text stays in your library."
         confirmLabel="Remove"
         destructive
-        onCancel={() => setConfirm(null)}
+        onClose={() => setConfirm(null)}
         onConfirm={() => { actions.remove.mutate(confirm.id); setConfirm(null) }}
       />
     </Stack>

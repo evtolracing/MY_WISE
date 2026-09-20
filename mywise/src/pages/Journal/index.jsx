@@ -16,6 +16,7 @@ import { WiseDrawer } from '@/components/common/WiseDrawer'
 import AnimatedList from '@/components/common/AnimatedList'
 import { useStaggerAnimation } from '@/lib/entrance'
 import { palette } from '@/lib/palette'
+import { useConfirm } from '@/hooks/useConfirm'
 
 const MOOD_LABELS = { 1:'😔', 2:'😕', 3:'😐', 4:'🙂', 5:'😊', 6:'😄', 7:'🌟', 8:'🔥', 9:'✨', 10:'🚀' }
 const MOOD_COLORS = palette(() => ({
@@ -244,6 +245,7 @@ function EntryEditor({ entry, onSave, onCancel, onGeneratePrompt }) {
 // ─── Main page ────────────────────────────────────────────────────────────────
 export default function JournalPage() {
   const containerRef    = useStaggerAnimation()
+  const { confirm, dialog: confirmDialog } = useConfirm()
   const [search, setSearch]   = useState('')
   const [drawerOpen, setDrawerOpen] = useState(false)
   const [editing, setEditing]   = useState(null)
@@ -313,7 +315,11 @@ export default function JournalPage() {
                     key={entry.id}
                     entry={entry}
                     onEdit={openEdit}
-                    onDelete={deleteEntry}
+                    onDelete={(id) => confirm({
+                      title: entry.title ? `Delete "${entry.title}"?` : 'Delete this entry?',
+                      body: 'This is something you wrote. There is no undo and no copy kept.',
+                      onConfirm: () => deleteEntry(id),
+                    })}
                   />
                 ))}
               </AnimatedList>
@@ -350,6 +356,8 @@ export default function JournalPage() {
         />
       </WiseDrawer>
 
+
+      {confirmDialog}
     </Box>
   )
 }

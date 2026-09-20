@@ -14,6 +14,7 @@ import { useHabits } from '@/hooks/useHabits'
 import { SpringProgress, SpringCounter, SpringCard } from '@/components/common/SpringAnimations'
 import { WiseDrawer } from '@/components/common/WiseDrawer'
 import { useStaggerAnimation } from '@/lib/entrance'
+import { useConfirm } from '@/hooks/useConfirm'
 
 const HABIT_COLORS = [
   tokens.gold[400], tokens.sage[400], tokens.ice[400],
@@ -234,6 +235,7 @@ function HabitForm({ habit, onSave, onCancel }) {
 // ─── Main page ────────────────────────────────────────────────────────────────
 export default function HabitsPage() {
   const containerRef = useStaggerAnimation()
+  const { confirm, dialog: confirmDialog } = useConfirm()
   const [drawerOpen, setDrawerOpen] = useState(false)
   const [editing, setEditing]       = useState(null)
 
@@ -338,7 +340,11 @@ export default function HabitsPage() {
                   habit={habit}
                   onToggle={handleToggle}
                   onEdit={(h) => { setEditing(h); setDrawerOpen(true) }}
-                  onDelete={deleteHabit}
+                  onDelete={(id) => confirm({
+                    title: `Delete "${habit.name}"?`,
+                    body: 'Every log and the streak behind it go too. This cannot be undone.',
+                    onConfirm: () => deleteHabit(id),
+                  })}
                 />
               </Grid>
             ))}
@@ -359,6 +365,8 @@ export default function HabitsPage() {
         />
       </WiseDrawer>
 
+
+      {confirmDialog}
     </Box>
   )
 }

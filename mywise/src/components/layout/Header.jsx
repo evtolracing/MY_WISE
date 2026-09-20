@@ -10,6 +10,7 @@ import { tokens } from '@/theme'
 import { format } from 'date-fns'
 import NotificationsPanel from './NotificationsPanel'
 import { useSuggestions } from '@/hooks/useSuggestions'
+import { useNotifications } from '@/hooks/useNotifications'
 import { useTaskProposals } from '@/hooks/useTaskProposals'
 import SuggestionsInbox from '@/components/wise/SuggestionsInbox'
 import TaskProposalSheet from '@/components/wise/TaskProposalSheet'
@@ -25,6 +26,10 @@ export default function Header() {
 
   const [inboxOpen, setInboxOpen] = useState(false)
   const { count: suggestionCount } = useSuggestions()
+  // The bell showed a permanent dot from `badgeContent={3}` — hardcoded, so it
+  // was lit whether or not anything had happened, which is the same as not
+  // having a badge at all.
+  const { unread: unreadNotifications } = useNotifications()
   const proposals = useTaskProposals()
   const [applying, setApplying] = useState(false)
 
@@ -164,12 +169,19 @@ export default function Header() {
             <IconButton
               size="small"
               onClick={toggleNotifications}
+              aria-label={unreadNotifications > 0
+                ? `Notifications, ${unreadNotifications} unread`
+                : 'Notifications'}
               sx={{
                 color: notificationsOpen ? tokens.gold[400] : tokens.text.secondary,
                 bgcolor: notificationsOpen ? alpha(tokens.gold[400], 0.1) : 'transparent',
               }}
             >
-              <Badge badgeContent={3} color="primary" variant="dot">
+              <Badge
+                variant="dot"
+                color="primary"
+                invisible={unreadNotifications === 0}
+              >
                 <NotificationsRounded sx={{ fontSize: 20 }} />
               </Badge>
             </IconButton>

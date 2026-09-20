@@ -8,17 +8,20 @@ import {
 } from '@mui/icons-material'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { db } from '@/lib/supabase'
+import { toast } from '@/lib/toast'
 import { useAuthStore } from '@/store/auth'
 import { tokens } from '@/theme'
 import { formatDistanceToNow } from 'date-fns'
 import AnimatedList from '@/components/common/AnimatedList'
 import * as ScrollArea from '@radix-ui/react-scroll-area'
+import { useConfirm } from '@/hooks/useConfirm'
 
 export default function ConversationSidebar({ activeId, onSelect, onNew }) {
   const [search, setSearch] = useState('')
   const qc = useQueryClient()
 
   const { user } = useAuthStore()
+  const { confirm, dialog: confirmDialog } = useConfirm()
 
   const { data: conversations = [], isLoading } = useQuery({
     queryKey: ['conversations'],
@@ -33,11 +36,20 @@ export default function ConversationSidebar({ activeId, onSelect, onNew }) {
     enabled: !!user,
   })
 
-  const handleDelete = async (e, id) => {
+  const handleDelete = (e, conversation) => {
+    // stopPropagation because the row itself selects the conversation —
+    // without it, asking to delete one also opens it.
     e.stopPropagation()
-    await db.conversations.delete(id)
-    qc.invalidateQueries({ queryKey: ['conversations'] })
-    if (id === activeId) onNew()
+    confirm({
+      title: conversation.title ? `Delete "${conversation.title}"?` : 'Delete this conversation?',
+      body: 'Every message in it goes too. This cannot be undone.',
+      onConfirm: async () => {
+        const { error } = await db.conversations.delete(conversation.id)
+        if (error) { toast.error(`Could not delete it: ${error.message}`); return }
+        qc.invalidateQueries({ queryKey: ['conversations'] })
+        if (conversation.id === activeId) onNew()
+      },
+    })
   }
 
   const filtered = conversations.filter((c) =>
@@ -112,7 +124,7 @@ export default function ConversationSidebar({ activeId, onSelect, onNew }) {
                   conv={conv}
                   active={conv.id === activeId}
                   onSelect={() => onSelect(conv.id)}
-                  onDelete={(e) => handleDelete(e, conv.id)}
+                  onDelete={(e) => handleDelete(e, conv)}
                 />
               ))
             )}
@@ -122,6 +134,8 @@ export default function ConversationSidebar({ activeId, onSelect, onNew }) {
           <ScrollArea.Thumb style={{ background: tokens.border.strong, borderRadius: 2 }} />
         </ScrollArea.Scrollbar>
       </ScrollArea.Root>
+
+      {confirmDialog}
     </Box>
   )
 }

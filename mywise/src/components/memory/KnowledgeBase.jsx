@@ -215,7 +215,7 @@ export default function KnowledgeBase() {
         body="Every passage from it goes too, and WISE will no longer be able to quote it. Paths already built keep the text of their readings."
         confirmLabel="Remove"
         destructive
-        onCancel={() => setConfirm(null)}
+        onClose={() => setConfirm(null)}
         onConfirm={() => { actions.remove.mutate(confirm.id); setConfirm(null) }}
       />
     </Box>
@@ -223,8 +223,23 @@ export default function KnowledgeBase() {
 }
 
 function SourceRow({ source, job, fileActions, onDelete }) {
+  // 'queued' and 'parsing' are not real statuses — the column's CHECK allows
+  // only pending, indexing, ready and failed. Left in the list because they
+  // cost nothing, but do not trust them to mean anything.
   const busy = ['indexing', 'pending', 'queued', 'parsing'].includes(source.status)
   const pct = jobProgress(job)
+
+  // Stuck: it says it is working, but no job is actually running.
+  //
+  // A link that fails before its import job is claimed sits at 'pending' for
+  // good. `busy` used to disable EVERY control on the row including Remove, so
+  // the source could not be deleted, retried or got rid of in any way — which
+  // is exactly what happens when the knowledge-link function is not deployed,
+  // or a fetch fails, or a worker dies mid-claim.
+  //
+  // A live job is the evidence that something is really happening. Without
+  // one, the row is only claiming to be busy.
+  const stuck = busy && !job
 
   const icon = source.status === 'ready'
     ? <CheckCircleRounded sx={{ fontSize: 17, color: C.good }} />
@@ -282,9 +297,13 @@ function SourceRow({ source, job, fileActions, onDelete }) {
         {source.source_origin === 'link' && (
           <Tooltip title="Fetch this page again and re-index it if it has changed">
             <span>
-              <IconButton size="small" disabled={busy}
+              {/* `busy && !stuck`: a genuinely running import should not be
+                  restarted, but a source stuck at 'pending' with no job was
+                  disabling the one button that could unstick it. */}
+              <IconButton size="small" disabled={busy && !stuck}
+                aria-label={`Re-fetch ${source.title}`}
                 onClick={() => fileActions.refresh.mutate(source.id)}>
-                <SyncRounded sx={{ fontSize: 17, color: C.muted }} />
+                <SyncRounded sx={{ fontSize: 17, color: stuck ? C.warn : C.muted }} />
               </IconButton>
             </span>
           </Tooltip>
@@ -294,7 +313,11 @@ function SourceRow({ source, job, fileActions, onDelete }) {
           <>
             <Tooltip title="Download the file this was built from">
               <span>
-                <IconButton size="small" disabled={busy}
+                {/* Allowed when stuck. The file is already in storage — if the
+                    indexing died, getting the original back out is exactly
+                    what you want, and blocking it helps nobody. */}
+                <IconButton size="small" disabled={busy && !stuck}
+                  aria-label={`Download the file behind ${source.title}`}
                   onClick={() => fileActions.download.mutate(source)}>
                   <DownloadRounded sx={{ fontSize: 17, color: C.muted }} />
                 </IconButton>
@@ -302,23 +325,38 @@ function SourceRow({ source, job, fileActions, onDelete }) {
             </Tooltip>
             <Tooltip title="Rebuild from the original file">
               <span>
-                <IconButton size="small" disabled={busy}
+                <IconButton size="small" disabled={busy && !stuck}
+                  aria-label={`Rebuild ${source.title}`}
                   onClick={() => fileActions.reindex.mutate(source.id)}>
-                  <RefreshRounded sx={{ fontSize: 17, color: C.muted }} />
+                  <RefreshRounded sx={{ fontSize: 17, color: stuck ? C.warn : C.muted }} />
                 </IconButton>
               </span>
             </Tooltip>
           </>
         )}
 
-        <Tooltip title="Remove">
-          <IconButton size="small" onClick={onDelete} disabled={busy}>
+        {/* Never disabled. Removing something is the one action that must
+            work in every state — a source you cannot delete because it is
+            forever "indexing" is a permanent row in a list you own. Deleting
+            mid-index is safe: the chunks cascade, and advance_import_job
+            handles its source disappearing underneath it. */}
+        <Tooltip title={busy ? 'Remove (this will stop the import)' : 'Remove'}>
+          <IconButton size="small" onClick={onDelete} aria-label={`Remove ${source.title}`}>
             <DeleteOutlineRounded sx={{ fontSize: 18, color: C.muted }} />
           </IconButton>
         </Tooltip>
       </Stack>
 
-      {busy && (
+      {/* A bar that creeps forever is how this hid. Say what is happening. */}
+      {stuck && (
+        <Box sx={{ px: 1.75, pb: 1.25 }}>
+          <Typography sx={{ fontSize: '0.72rem', color: C.warn }}>
+            Stopped before it finished indexing. Try again with ↻, or remove it.
+          </Typography>
+        </Box>
+      )}
+
+      {busy && !stuck && (
         <LinearProgress
           variant={pct === null ? 'indeterminate' : 'determinate'}
           value={pct ?? 0}
