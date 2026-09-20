@@ -16,7 +16,7 @@ import {
 } from '@mui/icons-material'
 import { invokeFunction } from '@/lib/functions'
 import { tokens } from '@/theme'
-import { toast } from '@/lib/toast'
+import { toast } from '@/components/common/WiseToaster'
 import { useIsAdmin } from '@/hooks/useBilling'
 import { formatMicros, dollarsToMicros } from '@/lib/plans'
 import PricingTab from './PricingTab'
@@ -36,7 +36,7 @@ function PlanChip({ plan, source }) {
   const color = source === 'admin_grant' ? '#9B8EFF'
     : plan === 'pro_unlimited' ? '#5EB8E8'
     : plan === 'plus' ? '#7FB88A'
-    : plan === 'pro' ? (tokens.accent?.primary ?? '#D4AF52')
+    : plan === 'pro' ? (tokens.gold[400])
     : tokens.text.muted
 
   const base = PLAN_LABEL[plan] ?? 'Free'

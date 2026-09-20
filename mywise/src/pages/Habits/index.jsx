@@ -210,7 +210,7 @@ function HabitForm({ habit, onSave, onCancel }) {
           {HABIT_COLORS.map((c) => (
             <Box key={c} onClick={() => set('color', c)}
               sx={{ width: 24, height: 24, borderRadius: '50%', bgcolor: c, cursor: 'pointer',
-                border: `2px solid ${form.color === c ? '#fff' : 'transparent'}`,
+                border: `2px solid ${form.color === c ? tokens.bg.surface : 'transparent'}`,
                 boxShadow: form.color === c ? `0 0 0 2px ${c}` : 'none' }} />
           ))}
         </Box>

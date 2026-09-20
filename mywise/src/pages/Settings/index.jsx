@@ -152,6 +152,11 @@ export default function SettingsPage() {
                 background: 'rgba(0,0,0,0.5)', opacity: 0, cursor: 'pointer',
                 transition: 'opacity 0.15s',
                 '&:hover': { opacity: 1 },
+                // On touch there is no hover, so this was a fully transparent
+                // overlay: tappable, but with nothing to say the avatar could
+                // be changed at all. A permanent half-strength scrim with the
+                // camera icon is the affordance.
+                '@media (hover: none)': { opacity: 0.85 },
               }}
             >
               {isUploading

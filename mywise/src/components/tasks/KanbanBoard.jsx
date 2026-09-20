@@ -28,6 +28,7 @@ import {
 } from '@mui/icons-material'
 import { tokens } from '@/theme'
 import TaskActionsMenu from '@/components/tasks/TaskActionsMenu'
+import { palette } from '@/lib/palette'
 
 const COLUMNS = [
   { id: 'todo',        label: 'To Do',       color: tokens.text.muted },
@@ -36,12 +37,12 @@ const COLUMNS = [
   { id: 'done',        label: 'Done',         color: tokens.status.success },
 ]
 
-const PRIORITY_DOT = {
+const PRIORITY_DOT = palette(() => ({
   urgent: tokens.status.error,
   high:   tokens.status.error,
   medium: tokens.status.warning,
   low:    tokens.text.muted,
-}
+}))
 
 // ─── Pure visual card (used in DragOverlay — must NOT call useSortable) ──────
 function TaskCardVisual({

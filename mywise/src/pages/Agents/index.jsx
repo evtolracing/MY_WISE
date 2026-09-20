@@ -15,15 +15,16 @@ import AgentForm from '@/components/agents/AgentForm'
 import { WiseDrawer } from '@/components/common/WiseDrawer'
 import { SpringCounter } from '@/components/common/SpringAnimations'
 import { useStaggerAnimation } from '@/lib/entrance'
+import { palette } from '@/lib/palette'
 
-const CATEGORY_COLORS = {
+const CATEGORY_COLORS = palette(() => ({
   productivity: tokens.gold[400],
   health:       tokens.sage[400],
   finance:      tokens.status.warning,
   learning:     tokens.ice[400],
   personal:     '#9B8EFF',
   custom:       tokens.text.muted,
-}
+}))
 
 // ─── Template card (from seeded catalog) ─────────────────────────────────────
 function TemplateCard({ template, onAdd, alreadyAdded }) {

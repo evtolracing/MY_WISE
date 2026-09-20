@@ -44,6 +44,7 @@ import { useUpcomingEvents, useTodayEvents } from '@/hooks/useEvents'
 import { useAgents } from '@/hooks/useAgents'
 import { useSetAtom } from 'jotai'
 import { selectedTaskAtom, taskDrawerOpenAtom } from '@/store/atoms'
+import { palette } from '@/lib/palette'
 
 // Gated like the particle background: it shares the same 811kB three.js
 // chunk, so on a phone this one component was the largest thing the Dashboard
@@ -59,9 +60,9 @@ const LifeBalanceOrb = lazy(() =>
 // See components/dashboard/ActivityChart.jsx.
 const ActivityChart = lazy(() => import('@/components/dashboard/ActivityChart'))
 
-const PRIORITY_COLORS = {
+const PRIORITY_COLORS = palette(() => ({
   high: tokens.status.error, medium: tokens.status.warning, low: tokens.text.muted,
-}
+}))
 
 const AREA_COLORS = ['#D4AF52','#4A8870','#2E94C4','#E8A93C','#E05F5F','#9B8EFF']
 

@@ -9,7 +9,7 @@ class GlobalErrorBoundary extends React.Component {
   render() {
     if (this.state.error) {
       return (
-        <div style={{ padding: 40, color: '#ff6b6b', fontFamily: 'monospace', background: '#0D1117', minHeight: '100vh' }}>
+        <div style={{ padding: 40, color: '#ff6b6b', fontFamily: 'monospace', background: '#0D1117', minHeight: '100dvh' }}>
           <h2>App Error</h2>
           <pre style={{ whiteSpace: 'pre-wrap', color: '#EDF2F7' }}>{this.state.error.message}</pre>
           <pre style={{ whiteSpace: 'pre-wrap', color: '#7A8BA0', fontSize: 12 }}>{this.state.error.stack}</pre>

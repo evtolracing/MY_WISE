@@ -222,3 +222,152 @@ To find out what is actually inside a chunk, read its `.map` — the minified
 output does not keep `node_modules` paths, so grepping it tells you nothing.
 Sum `sourcesContent` lengths grouped by package; that is how every number above
 was arrived at.
+
+---
+
+# Style audit
+
+A separate sweep, after the performance work, across four dimensions: mobile
+layout, theme and light mode, invalid props, and dead UI. What follows is what
+was actually wrong. Every finding below was verified against the source before
+anything was changed — several reported problems turned out not to be real, and
+are listed at the end so nobody goes looking for them again.
+
+Regression rules live in `mywise/src/lib/__tests__/styleAudit.test.js`.
+
+## Fixed
+
+### Every tooltip in the app rendered in the wrong place
+`components/common/WiseTooltip.jsx` — the element floating-ui measures was
+`style={{ display: 'contents' }}`. A `display: contents` element generates no
+box, so `getBoundingClientRect()` returns `0,0,0,0` and `autoUpdate`'s
+ResizeObserver has nothing to observe. `offset`/`flip`/`shift` then resolved
+against a zero rect at the origin, putting every bubble in the top-left corner
+of the screen. Nine call sites, plus `WisePopover`. Now `inline-flex`.
+
+### Light mode was painting dark-theme colours
+`buildTheme(mode)` does not return a palette — it rewrites the shared `tokens`
+object in place, and `theme/index.js` calls `buildTheme('dark')` at module load
+so something exists at import time. Any colour read at module scope therefore
+captured the dark hex as a string, permanently:
+
+```js
+const PRIORITY_COLORS = { high: tokens.status.error, … }   // frozen at import
+```
+
+Fifteen maps did this. Remounting the tree does not help — the capture already
+happened. Fixed with `lib/palette.js`, a Proxy that re-runs the builder on each
+read, so no call site had to change. A function would have meant editing every
+read, and a missed one returns `undefined`: a silent wrong colour, which is the
+bug being removed.
+
+Note the codebase already knew about this hazard — about 25 files use a getter
+object for exactly this reason. It was the colour maps that were missed.
+
+### `tokens.accent` has never existed
+`tokens.accent?.primary ?? '#D4AF52'` in `UpgradeGate.jsx` (×4) and
+`Admin/index.jsx`. The optional chain always yielded `undefined`, so it always
+used the hardcoded dark gold — about 2:1 contrast on the light theme's white.
+Now `tokens.gold[400]`.
+
+### Colour pickers could not show a selection in light mode
+`AgentForm`, `EventForm`, `Habits` drew the selected ring as
+`2px solid #fff`, standing in for "the surface behind the swatch". In light
+mode the surface *is* white, so there was no way to tell which colour was
+selected. Now `tokens.bg.surface`.
+
+### Things sitting on top of the phone's tab bar
+- **`BulkActionBar`** — `position: fixed; bottom: 24; zIndex: 1200` against the
+  bar's 900. Selecting one task made the whole navigation untappable until you
+  deselected. Now `calc(24px + var(--bottom-nav, 0px))`, which is correct on
+  both phone and desktop without a media query (the variable is `0px` above md)
+  — and an inline style could not hold a media query anyway.
+- **Toasts** — sonner goes full width along the bottom below 600px, straight
+  over the navigation. Now has a `mobileOffset` clearing the bar and the home
+  indicator.
+
+### Memory row actions were unreachable on a phone
+Promote, demote and forget were revealed only by `:hover`. Touch has no hover,
+so on a phone they were invisible — the row's only actions. The rest of the app
+already pairs every hover-reveal with `@media (hover: none)`; Memory and the
+Settings avatar overlay were the two that were missed. Both fixed, and the rule
+is now enforced across the tree by a test.
+
+### `vh` on seven elements
+`vh` on mobile Safari is the height with the address bar *hidden*, so these
+were all taller than the visible viewport. `ProtectedRoute`, `AuthCallback`,
+`CommandPalette`, `ActionReviewModal`, `DocumentImportModal`, `main.jsx`,
+`Login`. `AppShell`'s `['100vh', '100dvh']` pair is a deliberate fallback and
+was left alone.
+
+### The login page overflowed sideways, and clipped its own top
+`pages/Login/index.jsx` — `width: 400` with no `maxWidth` against a parent with
+`px: 2` needs 432px; a 390px phone got a horizontal scrollbar on the first
+screen anyone sees. The same node had `alignItems: 'center'` on a column that
+overflows once the keyboard is up, which pushes content past both edges and
+makes the top unreachable.
+
+### The notifications panel overflowed a small phone and covered the header
+`width: 360` plus a 16px inset needs 376px. `top: 64` ignored `--safe-top`, so
+in iOS standalone it sat on the header. Now `min(360px, calc(100vw - 32px))`
+and `calc(64px + var(--safe-top, 0px))`.
+
+### Smaller things
+- `CommandPalette` — a `setTimeout` focus with no `clearTimeout`, so closing
+  within 50ms yanked focus back out of whatever was clicked next. Also
+  `e.key === 'k'` is case-sensitive, so Cmd+Shift+K never opened it.
+- `ToastContainer` was mounted on every page and could never show anything —
+  nothing in the app calls `addToast`; every toast goes through `lib/toast.js`
+  to sonner. Unmounted, not deleted, in case that store is ever wired up.
+
+## Found, not fixed — these want a decision
+
+- **The notifications panel is entirely mock data.** `MOCK_NOTIFICATIONS`, a
+  hardcoded "2 unread", a mark-all-read button with no `onClick`, and rows with
+  `cursor: pointer` and no handler. `Header.jsx` pairs it with
+  `<Badge badgeContent={3}>`, so the bell always shows an unread dot. This is
+  an unfinished feature, not a style bug — it needs building or removing.
+- **No keyboard access to several controls.** `role` and `tabIndex` appear
+  nowhere in the 143 files. Clickable `Box`es include the habit check-off
+  target, milestone toggles, and the icon and colour pickers — reachable by
+  mouse and touch only. Fixing this properly means going through the
+  interaction semantics, not a search and replace.
+- **Icon-only buttons with no accessible name** — Edit/Delete on goal cards and
+  habits, the two view-toggle buttons on Tasks. `WiseTooltip` sets
+  `aria-describedby` but not `aria-label`, so unlike MUI's `Tooltip` it does not
+  supply one.
+- **`ConfirmDialog` and `UpgradeGate` have no accessible name** — no
+  `DialogTitle`, no `aria-labelledby`. A delete confirmation announced as
+  "dialog".
+- **Kanban priority dot** — a 7px dot is the entire priority indication, with no
+  label or title, and `urgent` and `high` map to the same colour, so they are
+  indistinguishable to everyone.
+- **Touch targets under 44px** — the task complete circle is a bare 17px `Box`
+  with an `onClick`; the theme's 44px rule only reaches `MuiIconButton`.
+- **Three `AnimatePresence` wrappers are no-ops** (Habits, Agents,
+  DocumentUploadButton) — the direct child is not a `motion` component, so
+  `exit` never runs and removals snap.
+- **No word-breaking anywhere** — `overflowWrap`/`wordBreak` appear zero times.
+  A pasted URL in a chat message widens the bubble past the viewport.
+- **The Kanban loading skeleton** has four 260px columns with no
+  `overflow: auto`, so the page jumps sideways during load and settles back.
+- **Unused imports and dead state** in about fifteen files, including a hamburger,
+  a search box and a ⌘K affordance in `Header.jsx` that were removed but left
+  their state and subscriptions behind.
+
+## Reported but not real
+
+Recorded so the same ground is not covered twice.
+
+- **`ToastContainer` covering the tab bar.** It sets
+  `pointerEvents: toasts.length ? 'auto' : 'none'`, and `toasts` can never be
+  non-empty, so it blocked nothing. The real problem was that it was dead.
+- **Duplicate keys in an `sx` literal.** None. Every apparent hit was a
+  `flush ? 0 : …` ternary.
+- **Unknown props on third-party components.** None beyond the `defaultSnap`
+  already fixed — vaul, sonner, recharts, echarts-for-react, radix,
+  react-textarea-autosize and the query devtools all check out against the
+  installed sources.
+- **Wide grids that do not collapse at xs.** None; the plans table and the
+  calendar grids are already gated.
+- **Conditional hooks, missing keys, missing `stopPropagation`.** None.

@@ -15,17 +15,18 @@ import { tokens } from '@/theme'
 import { SpringCard, SpringProgress } from '@/components/common/SpringAnimations'
 import AnimatedList from '@/components/common/AnimatedList'
 import { WiseTooltip } from '@/components/common/WiseTooltip'
+import { palette } from '@/lib/palette'
 
-const AREA_COLORS = {
+const AREA_COLORS = palette(() => ({
   Work:     tokens.gold[400],
   Health:   tokens.sage[400],
   Learning: tokens.ice[400],
   Finance:  tokens.status.warning,
   Family:   tokens.status.error,
   Social:   '#9B8EFF',
-}
+}))
 
-export default function GoalCard({ goal, onEdit, onDelete, onToggleMilestone, onAddMilestone, onGenerate, isGenerating }) {
+export default function GoalCard({ goal, onEdit, onDelete, onToggleMilestone, onAddMilestone, onGenerate, isGenerating, onBreakDown, breakingDown }) {
   const [expanded, setExpanded]   = useState(true)
   const [addingMs, setAddingMs]   = useState(false)
   const [msInput, setMsInput]     = useState('')
@@ -159,9 +160,32 @@ export default function GoalCard({ goal, onEdit, onDelete, onToggleMilestone, on
                         ? <CheckCircleOutlineRounded sx={{ fontSize: 15, color: tokens.status.success, mt: 0.1, flexShrink: 0 }} />
                         : <RadioButtonUncheckedRounded sx={{ fontSize: 15, color: tokens.text.muted, mt: 0.1, flexShrink: 0 }} />
                       }
-                      <Typography sx={{ fontSize: '0.82rem', color: ms.completed ? tokens.text.muted : tokens.text.secondary, textDecoration: ms.completed ? 'line-through' : 'none', lineHeight: 1.4 }}>
+                      <Typography sx={{ flex: 1, minWidth: 0, fontSize: '0.82rem', color: ms.completed ? tokens.text.muted : tokens.text.secondary, textDecoration: ms.completed ? 'line-through' : 'none', lineHeight: 1.4 }}>
                         {ms.title}
+                        {ms.auto_completed && (
+                          <Typography component="span" variant="caption" sx={{ ml: 0.75, color: tokens.status.success }}>
+                            · done by its tasks
+                          </Typography>
+                        )}
                       </Typography>
+
+                      {/* Break this milestone into tasks.
+                          stopPropagation because the whole row toggles the
+                          milestone — without it, asking for a breakdown also
+                          ticks the thing off. */}
+                      {onBreakDown && !ms.completed && (
+                        <WiseTooltip content="Break into tasks">
+                          <IconButton
+                            size="small"
+                            aria-label={`Break "${ms.title}" into tasks`}
+                            disabled={breakingDown}
+                            onClick={(e) => { e.stopPropagation(); onBreakDown({ milestoneId: ms.id }) }}
+                            sx={{ color: alpha(tokens.gold[400], 0.75), flexShrink: 0, '&:hover': { color: tokens.gold[400] } }}
+                          >
+                            <AutoAwesomeRounded sx={{ fontSize: 13 }} />
+                          </IconButton>
+                        </WiseTooltip>
+                      )}
                     </Box>
                   ))}
                 </AnimatedList>

@@ -140,7 +140,10 @@ describe('nothing floats over the tab bar on a phone', () => {
   it('and the counts it used to show are still reachable', () => {
     const nav = read('components/layout/BottomNav.jsx')
     expect(nav, 'More should carry the agent summary').toMatch(/summariseAgents/)
-    expect(nav, 'and flag it on the tab itself').toMatch(/dot=\{activity\.busy\}/)
+    // The dot now also covers a waiting suggestion — More carries both, and
+    // one dot for "something over here" is the right amount of noise for a
+    // 70px tab.
+    expect(nav, 'and flag it on the tab itself').toMatch(/dot=\{activity\.busy/)
   })
 
   // React Query Devtools v5 put its toggle in the bottom-right at z-index

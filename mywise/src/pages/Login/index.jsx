@@ -104,9 +104,17 @@ export default function LoginPage() {
   return (
     <Box
       sx={{
-        minHeight: '100vh',
+        // dvh, and start-aligned when it cannot fit.
+        //
+        // Two bugs shared this one node. `100vh` on mobile Safari is the
+        // height with the address bar hidden, so the card sat lower than the
+        // visible area. And `alignItems: center` on a flex column that
+        // overflows pushes content past BOTH edges — with the keyboard up the
+        // viewport halves, and the logo and heading scrolled off the top with
+        // no way to reach them again.
+        minHeight: '100dvh',
         display: 'flex',
-        alignItems: 'center',
+        alignItems: { xs: 'flex-start', sm: 'center' },
         justifyContent: 'center',
         background: tokens.bg.base,
         backgroundImage: `
@@ -122,7 +130,10 @@ export default function LoginPage() {
         animate={{ opacity: 1, y: 0 }}
         transition={{ duration: 0.4, ease: [0.4, 0, 0.2, 1] }}
       >
-        <Box sx={{ width: 400 }}>
+        {/* maxWidth, not a bare width. The parent's px:2 leaves 358px on a
+            390px phone, so a hard 400 overflowed the screen sideways on the
+            very first page anyone sees. */}
+        <Box sx={{ width: 400, maxWidth: '100%' }}>
           {/* Logo */}
           <Box sx={{ textAlign: 'center', mb: 4 }}>
             <Box

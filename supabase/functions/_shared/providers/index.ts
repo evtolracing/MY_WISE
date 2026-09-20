@@ -87,7 +87,15 @@ export interface ResolveOptions {
  * invisible to browser roles by design.
  */
 export async function resolveSurfaceModel(
-  admin: { rpc: (fn: string, args: Record<string, unknown>) => Promise<{ data: unknown; error: unknown }> },
+  // PromiseLike, not Promise.
+  //
+  // supabase-js `.rpc()` returns a PostgrestFilterBuilder, which is a thenable
+  // — you await it and it works — but it is not a Promise and has no `catch`,
+  // `finally` or Symbol.toStringTag. Declaring Promise here meant that passing
+  // a real SupabaseClient was a type error at every call site in every edge
+  // function. It never surfaced because nothing ran `deno check`; the code is
+  // correct at runtime and only the declaration was wrong.
+  admin: { rpc: (fn: string, args: Record<string, unknown>) => PromiseLike<{ data: unknown; error: unknown }> },
   surface: 'chat' | 'agent',
   opts: ResolveOptions = {},
 ): Promise<ResolvedModel | null> {

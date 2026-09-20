@@ -8,17 +8,18 @@ import { formatDistanceToNow } from 'date-fns'
 import { tokens } from '@/theme'
 import { useAgents } from '@/hooks/useAgents'
 import { AgentPulse } from '@/components/common/SpringAnimations'
+import { palette } from '@/lib/palette'
 
 // ─── Floating Agent Tracker ──────────────────────────────────────────────────
 // Persistent bottom-right widget showing active agents, recent runs, and
 // WISE AI status. Includes the palm tree mascot 🌴
 
-const STATUS_COLORS = {
+const STATUS_COLORS = palette(() => ({
   running:   tokens.status.success,
   scheduled: tokens.ice[400],
   idle:      tokens.text.muted,
   error:     tokens.status.error,
-}
+}))
 
 function AgentRow({ agent }) {
   const isActive = agent.active

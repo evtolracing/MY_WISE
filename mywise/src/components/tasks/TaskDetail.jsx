@@ -6,8 +6,7 @@ import {
 import {
   EditRounded, DeleteRounded, AutoAwesomeRounded,
   CheckCircleOutlineRounded, RadioButtonUncheckedRounded,
-  AddRounded, CalendarTodayRounded, TimerRounded,
-  SubdirectoryArrowRightRounded,
+  AddRounded, CalendarTodayRounded, TimerRounded, SubdirectoryArrowRightRounded,
   PauseCircleOutlineRounded, PlayArrowRounded,
   ScheduleRounded,
 } from '@mui/icons-material'
@@ -28,13 +27,14 @@ import { useTasks, useTask } from '@/hooks/useTasks'
 import { WiseTooltip } from '@/components/common/WiseTooltip'
 import AnimatedList from '@/components/common/AnimatedList'
 import { SpringProgress } from '@/components/common/SpringAnimations'
+import { palette } from '@/lib/palette'
 
-const PRIORITY_COLORS = {
+const PRIORITY_COLORS = palette(() => ({
   urgent: tokens.status.error,
   high:   '#FF8C42',
   medium: tokens.status.warning,
   low:    tokens.text.muted,
-}
+}))
 
 export default function TaskDetail({ taskId, onEdit, onDelete, onClose }) {
   const { data: task, isLoading } = useTask(taskId)
@@ -70,7 +70,7 @@ export default function TaskDetail({ taskId, onEdit, onDelete, onClose }) {
     try {
       await breakdownTask({ taskId: task.id, taskTitle: task.title })
     } catch {
-      // Failure is already surfaced via the mutation's own toast in useTasks.
+      // Surfaced to the user via the mutation's own toast; nothing else to do here.
     }
   }
 

@@ -15,6 +15,17 @@ export function WiseToaster() {
       expand={false}
       richColors
       closeButton
+      // Clear of the phone's tab bar.
+      //
+      // sonner goes full width along the bottom below 600px, which put every
+      // toast — and its close button — directly over the navigation. The bar
+      // is 56px plus the home indicator, so 72px leaves a little breathing
+      // room above it.
+      //
+      // env() rather than var(--safe-bottom): the Toaster renders outside the
+      // AppShell, in a portal, so it is not guaranteed to inherit the app's
+      // custom properties.
+      mobileOffset={{ bottom: 'calc(72px + env(safe-area-inset-bottom, 0px))', left: 16, right: 16 }}
       toastOptions={{
         style: {
           background: tokens.bg.raised,

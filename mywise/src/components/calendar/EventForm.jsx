@@ -156,7 +156,7 @@ export default function EventForm({ event, initialDate, onSave, onCancel, loadin
               onClick={() => set('color', c.value)}
               sx={{
                 width: 26, height: 26, borderRadius: '50%', bgcolor: c.value,
-                cursor: 'pointer', border: `2px solid ${form.color === c.value ? '#fff' : 'transparent'}`,
+                cursor: 'pointer', border: `2px solid ${form.color === c.value ? tokens.bg.surface : 'transparent'}`,
                 boxShadow: form.color === c.value ? `0 0 0 2px ${c.value}` : 'none',
                 transition: 'all 0.12s',
               }}

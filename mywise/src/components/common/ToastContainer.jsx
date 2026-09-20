@@ -3,6 +3,7 @@ import { CloseRounded, CheckCircleRounded, ErrorRounded, InfoRounded, WarningRou
 import { motion, AnimatePresence } from 'framer-motion'
 import { useUIStore } from '@/store/ui'
 import { tokens } from '@/theme'
+import { palette } from '@/lib/palette'
 
 const ICONS = {
   success: CheckCircleRounded,
@@ -11,12 +12,12 @@ const ICONS = {
   warning: WarningRounded,
 }
 
-const COLORS = {
+const COLORS = palette(() => ({
   success: tokens.status.success,
   error:   tokens.status.error,
   info:    tokens.status.info,
   warning: tokens.status.warning,
-}
+}))
 
 function Toast({ toast, onRemove }) {
   const Icon = ICONS[toast.type] ?? InfoRounded

@@ -11,21 +11,22 @@ import {
 } from '@mui/icons-material'
 import { tokens } from '@/theme'
 import { useLifeAreas } from '@/hooks/useLifeAreas'
+import { palette } from '@/lib/palette'
 
-const PRIORITY_COLORS = {
+const PRIORITY_COLORS = palette(() => ({
   high:   tokens.status.error,
   medium: tokens.status.warning,
   low:    tokens.text.muted,
-}
+}))
 
-const LIFE_AREA_COLORS = {
+const LIFE_AREA_COLORS = palette(() => ({
   Work:     tokens.gold[400],
   Health:   tokens.sage[400],
   Learning: tokens.ice[400],
   Finance:  tokens.status.warning,
   Family:   tokens.status.error,
   Social:   '#9B8EFF',
-}
+}))
 
 // ─── Single extracted item card ───────────────────────────────────────────────
 function ItemCard({ item, selected, onToggle, type }) {
@@ -197,7 +198,7 @@ export default function DocumentImportModal({ extracted, fileName, onConfirm, on
           background: tokens.bg.surface,
           border: `1px solid ${tokens.border.default}`,
           borderRadius: '16px',
-          maxHeight: '88vh',
+          maxHeight: '88dvh',
         },
       }}
     >

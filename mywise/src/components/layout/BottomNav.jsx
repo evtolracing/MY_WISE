@@ -21,6 +21,7 @@ import {
 import {
   DashboardRounded, ChatRounded, CalendarMonthRounded, SelfImprovementRounded,
   MoreHorizRounded, TaskAltRounded, TrackChangesRounded, SmartToyRounded,
+  AutoAwesomeRounded,
   PsychologyRounded, BarChartRounded, AutoStoriesRounded, FitnessCenterRounded,
   PowerRounded, SettingsRounded, ShieldRounded, WorkspacePremiumRounded,
 } from '@mui/icons-material'
@@ -28,6 +29,10 @@ import { tokens } from '@/theme'
 import { phoneTabs, moreGroups, activeKeyForPath } from '@/lib/navigation'
 import { useAgents } from '@/hooks/useAgents'
 import { summariseAgents } from '@/lib/agentActivity'
+import { useSuggestions } from '@/hooks/useSuggestions'
+import SuggestionsInbox from '@/components/wise/SuggestionsInbox'
+import TaskProposalSheet from '@/components/wise/TaskProposalSheet'
+import { useTaskProposals } from '@/hooks/useTaskProposals'
 
 const ICONS = {
   dashboard: DashboardRounded,
@@ -69,6 +74,19 @@ export default function BottomNav({ isAdmin = false }) {
   // rather than making a second request.
   const { agents } = useAgents()
   const activity = summariseAgents(agents)
+
+  // The suggestions inbox lives behind More on a phone, for the same reason
+  // the agent counts do: there is no room on the bar, and a fifth tab would
+  // make every label too narrow to read. The dot on More covers both.
+  const [inboxOpen, setInboxOpen] = useState(false)
+  const { count: suggestionCount } = useSuggestions()
+  const proposals = useTaskProposals()
+  const [applying, setApplying] = useState(false)
+
+  const applyProposal = async (args) => {
+    setApplying(true)
+    try { await proposals.apply(args) } finally { setApplying(false) }
+  }
 
   const tabs = phoneTabs()
   const activeKey = activeKeyForPath(pathname)
@@ -129,7 +147,7 @@ export default function BottomNav({ isAdmin = false }) {
             // A quiet dot rather than a number. What matters at this size is
             // "something is happening"; how many is a question for the sheet,
             // and a badge with a digit in it on a 70px tab is just noise.
-            dot={activity.busy}
+            dot={activity.busy || suggestionCount > 0}
             onClick={() => setMoreOpen(true)}
           />
         </Box>
@@ -154,6 +172,32 @@ export default function BottomNav({ isAdmin = false }) {
           <Box sx={{ width: 36, height: 4, borderRadius: 2,
                      background: alpha(C.muted, 0.4) }} />
         </Box>
+
+        {/* Suggestions first: it is the row with something waiting on the
+            person, and the agent row below is ambient status. Shown even at
+            zero so the inbox is findable before it has anything in it. */}
+        <ListItemButton
+          onClick={() => { setMoreOpen(false); setInboxOpen(true) }}
+          sx={{
+            mx: 1.5, mb: 0.5, borderRadius: 1.5, minHeight: 52,
+            border: `1px solid ${alpha(C.accent, suggestionCount > 0 ? 0.35 : 0.15)}`,
+            background: alpha(C.accent, suggestionCount > 0 ? 0.07 : 0.03),
+          }}
+        >
+          <ListItemIcon sx={{ minWidth: 38 }}>
+            <AutoAwesomeRounded sx={{ fontSize: 20, color: C.accent }} />
+          </ListItemIcon>
+          <ListItemText
+            primary={suggestionCount > 0
+              ? `${suggestionCount} suggestion${suggestionCount === 1 ? '' : 's'}`
+              : 'WISE suggestions'}
+            secondary={suggestionCount > 0
+              ? 'Tasks ready for you to look at'
+              : 'Check what WISE would do next'}
+            primaryTypographyProps={{ fontSize: '0.92rem', color: C.primary }}
+            secondaryTypographyProps={{ fontSize: '0.76rem', color: C.muted }}
+          />
+        </ListItemButton>
 
         {/* What the agents are doing, at the top where the bubble used to be
             in the corner of the eye. Only when there is something to say —
@@ -228,6 +272,20 @@ export default function BottomNav({ isAdmin = false }) {
           ))}
         </List>
       </Drawer>
+
+      <SuggestionsInbox
+        open={inboxOpen}
+        onClose={() => setInboxOpen(false)}
+        onReview={(p) => { setInboxOpen(false); proposals.setProposal(p) }}
+      />
+
+      <TaskProposalSheet
+        open={!!proposals.proposal}
+        proposal={proposals.proposal}
+        onClose={proposals.reset}
+        onApply={applyProposal}
+        applying={applying}
+      />
     </>
   )
 }

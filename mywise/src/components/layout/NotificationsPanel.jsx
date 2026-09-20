@@ -66,10 +66,16 @@ export default function NotificationsPanel() {
             transition={{ duration: 0.2, ease: [0.4, 0, 0.2, 1] }}
             style={{
               position: 'fixed',
-              top: 64,
+              // The header is 64px PLUS the notch on a phone in standalone
+              // mode (Header.jsx adds pt: var(--safe-top)), so a flat 64 put
+              // this panel on top of it.
+              top: 'calc(64px + var(--safe-top, 0px))',
               right: 16,
-              width: 360,
-              maxHeight: 'calc(100vh - 96px)',
+              // 360 + 16 of right inset needs a 376px screen. A 360px-class
+              // Android phone was 32px too narrow and the panel hung off the
+              // left edge. min() keeps 360 where there is room for it.
+              width: 'min(360px, calc(100vw - 32px))',
+              maxHeight: 'calc(100dvh - 96px - var(--safe-top, 0px))',
               zIndex: 300,
               borderRadius: 12,
               background: tokens.bg.raised,

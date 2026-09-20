@@ -1,15 +1,18 @@
+import { useState } from 'react'
 import {
-  Box, Typography, IconButton, Tooltip, Badge,
-  alpha,
+  Box, Typography, IconButton, Tooltip, Badge, alpha,
 } from '@mui/material'
-import {
-  NotificationsRounded,
+import { NotificationsRounded, AutoAwesomeRounded,
 } from '@mui/icons-material'
 import { motion } from 'framer-motion'
 import { useUIStore } from '@/store/ui'
 import { tokens } from '@/theme'
 import { format } from 'date-fns'
 import NotificationsPanel from './NotificationsPanel'
+import { useSuggestions } from '@/hooks/useSuggestions'
+import { useTaskProposals } from '@/hooks/useTaskProposals'
+import SuggestionsInbox from '@/components/wise/SuggestionsInbox'
+import TaskProposalSheet from '@/components/wise/TaskProposalSheet'
 import WiseActionBar from '../wise/WiseActionBar'
 import ThemeToggle from '@/components/common/ThemeToggle'
 
@@ -19,6 +22,16 @@ export default function Header() {
     notificationsOpen,
     toggleNotifications,
   } = useUIStore()
+
+  const [inboxOpen, setInboxOpen] = useState(false)
+  const { count: suggestionCount } = useSuggestions()
+  const proposals = useTaskProposals()
+  const [applying, setApplying] = useState(false)
+
+  const applyProposal = async (args) => {
+    setApplying(true)
+    try { await proposals.apply(args) } finally { setApplying(false) }
+  }
 
   const now = new Date()
 
@@ -120,6 +133,33 @@ export default function Header() {
 
           <ThemeToggle />
 
+          {/* WISE suggestions. Beside the bell rather than inside it: one is
+              things that happened, the other is things WISE would do, and
+              merging them makes both harder to act on. Desktop only — the
+              phone reaches it through the More sheet, where there is room for
+              a label. */}
+          <Tooltip title="WISE suggestions" placement="bottom">
+            <IconButton
+              size="small"
+              onClick={() => setInboxOpen(true)}
+              aria-label={suggestionCount > 0
+                ? `WISE suggestions, ${suggestionCount} waiting`
+                : 'WISE suggestions'}
+              sx={{
+                display: { xs: 'none', md: 'inline-flex' },
+                color: suggestionCount > 0 ? tokens.gold[400] : tokens.text.secondary,
+              }}
+            >
+              <Badge
+                variant="dot"
+                invisible={suggestionCount === 0}
+                sx={{ '& .MuiBadge-badge': { bgcolor: tokens.gold[400] } }}
+              >
+                <AutoAwesomeRounded sx={{ fontSize: 19 }} />
+              </Badge>
+            </IconButton>
+          </Tooltip>
+
           <Tooltip title="Notifications" placement="bottom">
             <IconButton
               size="small"
@@ -138,6 +178,20 @@ export default function Header() {
       </Box>
 
       <NotificationsPanel />
+
+      <SuggestionsInbox
+        open={inboxOpen}
+        onClose={() => setInboxOpen(false)}
+        onReview={(p) => { setInboxOpen(false); proposals.setProposal(p) }}
+      />
+
+      <TaskProposalSheet
+        open={!!proposals.proposal}
+        proposal={proposals.proposal}
+        onClose={proposals.reset}
+        onApply={applyProposal}
+        applying={applying}
+      />
     </>
   )
 }

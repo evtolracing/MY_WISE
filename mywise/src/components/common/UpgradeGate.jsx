@@ -51,7 +51,7 @@ export function UpgradeDialog({ open, onClose, reason }) {
         </Button>
 
         <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.25, mb: 1 }}>
-          <AutoAwesomeRounded sx={{ fontSize: 20, color: tokens.accent?.primary ?? '#D4AF52' }} />
+          <AutoAwesomeRounded sx={{ fontSize: 20, color: tokens.gold[400] }} />
           <Typography sx={{
             fontFamily: '"Instrument Serif", serif',
             fontSize: '1.6rem',
@@ -153,7 +153,7 @@ export function UpgradeGate({ feature, label, children, fallback }) {
               border: `1px dashed ${tokens.border.default}`,
               textAlign: 'center',
               transition: 'border-color 0.2s',
-              '&:hover': { borderColor: alpha(tokens.accent?.primary ?? '#D4AF52', 0.5) },
+              '&:hover': { borderColor: alpha(tokens.gold[400], 0.5) },
             }}
           >
             <LockRounded sx={{ fontSize: 22, color: tokens.text.muted, mb: 0.75 }} />
@@ -211,7 +211,7 @@ export function UsageMeter({ metric, limitKey, label, period }) {
           bgcolor: tokens.bg.overlay,
           '& .MuiLinearProgress-bar': {
             borderRadius: 3,
-            bgcolor: nearLimit ? (tokens.status.warning ?? '#E8A93C') : (tokens.accent?.primary ?? '#D4AF52'),
+            bgcolor: nearLimit ? (tokens.status.warning ?? '#E8A93C') : (tokens.gold[400]),
           },
         }}
       />
@@ -235,7 +235,7 @@ export function PlanBadge() {
   // stale: it tested only 'pro', so a Pro Unlimited subscriber's badge said
   // "Free" — and Plus would have joined them.
   if (plan !== 'free' && PLANS[plan]) {
-    const colour = PLAN_COLOUR[plan] ?? (tokens.accent?.primary ?? '#D4AF52')
+    const colour = PLAN_COLOUR[plan] ?? (tokens.gold[400])
     return <Chip label={PLANS[plan].name} size="small"
       sx={{ height: 20, fontSize: '0.65rem', bgcolor: alpha(colour, 0.12), color: colour }} />
   }

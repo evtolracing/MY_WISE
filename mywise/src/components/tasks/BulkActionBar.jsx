@@ -71,7 +71,18 @@ export default function BulkActionBar({
           transition={{ duration: 0.18, ease: [0.4, 0, 0.2, 1] }}
           style={{
             position: 'fixed',
-            bottom: 24,
+            // Above the tab bar, not on top of it.
+            //
+            // At a flat `bottom: 24` this bar landed squarely on the phone's
+            // bottom navigation — and at z-index 1200 against the bar's 900 it
+            // won, so selecting a single task made the whole tab bar
+            // untappable until you deselected.
+            //
+            // --bottom-nav is 'calc(56px + var(--safe-bottom))' below md and
+            // '0px' from md up (set on the AppShell, inherited here), so this
+            // one expression is correct on both without a media query — which
+            // an inline style could not express anyway.
+            bottom: 'calc(24px + var(--bottom-nav, 0px))',
             left: '50%',
             transform: 'translateX(-50%)',
             zIndex: 1200,

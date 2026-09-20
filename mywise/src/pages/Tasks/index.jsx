@@ -44,13 +44,14 @@ import { SpringProgress } from '@/components/common/SpringAnimations'
 import { WiseTooltip } from '@/components/common/WiseTooltip'
 import { useStaggerAnimation } from '@/lib/entrance'
 import DocumentUploadButton from '@/components/documents/DocumentUploadButton'
+import { palette } from '@/lib/palette'
 
-const PRIORITY_COLORS = {
+const PRIORITY_COLORS = palette(() => ({
   urgent: tokens.status.error,
   high:   '#FF8C42',
   medium: tokens.status.warning,
   low:    tokens.text.muted,
-}
+}))
 
 // ─── Delay reason popover ─────────────────────────────────────────────────────
 function DelayPopover({ anchorEl, onClose, onConfirm }) {

@@ -2,6 +2,12 @@ import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { supabase } from '@/lib/supabase'
 import { useAuthStore } from '@/store/auth'
 import { toast } from '@/lib/toast'
+import { parseMilestoneList } from '@/lib/milestoneParse'
+import { withSchemaFallback } from '@/lib/pendingMigration'
+
+// Warned once per page load rather than on every refetch. A console line every
+// thirty seconds is how a useful warning becomes noise people filter out.
+let warnedAboutMilestoneColumns = false
 
 export const goalKeys = {
   all:    ['goals'],
@@ -17,22 +23,40 @@ export function useGoals(filters = {}) {
   const query = useQuery({
     queryKey: goalKeys.list(filters),
     queryFn: async () => {
-      let q = supabase
-        .from('goals')
-        .select(`
-          *,
-          life_areas(id, name, color, icon),
-          milestones:goal_milestones(id, title, completed, completed_at, sort_order)
-        `)
-        .order('created_at', { ascending: false })
-
-      if (filters.status) q = q.eq('status', filters.status)
-
-      const { data, error } = await q
-      if (error) {
-        console.error('[useGoals] query error:', error)
-        throw error
+      // `auto_completed` arrives with the task-proposals migration and says
+      // whether a milestone was ticked by its tasks or by a person. It is a
+      // label on a row — but PostgREST does not skip a column it has never
+      // heard of, it rejects the whole query with a 400. Naming it
+      // unconditionally meant that between deploying this code and running
+      // the migration, the Goals page rendered nothing at all.
+      const base = 'id, title, completed, completed_at, sort_order'
+      const build = (milestoneCols) => {
+        let q = supabase
+          .from('goals')
+          .select(`
+            *,
+            life_areas(id, name, color, icon),
+            milestones:goal_milestones(${milestoneCols})
+          `)
+          .order('created_at', { ascending: false })
+        if (filters.status) q = q.eq('status', filters.status)
+        return q
       }
+
+      const { data } = await withSchemaFallback({
+        preferred: () => build(`${base}, auto_completed`),
+        fallback:  () => build(base),
+        onFallback: () => {
+          if (warnedAboutMilestoneColumns) return
+          warnedAboutMilestoneColumns = true
+          console.warn(
+            '[useGoals] goal_milestones.auto_completed is missing — run the ' +
+            '20260919020000_task_proposals migration. Goals still work; the ' +
+            '"done by its tasks" label is hidden until then.',
+          )
+        },
+      })
+
       return (data ?? []).map((g) => ({
         ...g,
         milestones: (g.milestones ?? []).sort((a, b) => a.sort_order - b.sort_order),
@@ -227,10 +251,17 @@ export function useGoals(filters = {}) {
         }
       }
 
-      const clean  = full.replace(/```json|```/g, '').trim()
-      const titles = JSON.parse(clean)
+      const titles = parseMilestoneList(full)
+      if (titles.length === 0) {
+        // Nothing usable came back. Throwing here rather than deleting first
+        // is the whole point: the old code parsed, then deleted, then
+        // inserted — so a reply that was not bare JSON threw AFTER the delete
+        // and left the goal with no milestones at all.
+        throw new Error('WISE did not return a usable list of milestones. Try again.')
+      }
 
-      // Delete old milestones and insert new ones
+      // Delete old milestones and insert new ones. Only now that there is
+      // something to replace them with.
       await supabase.from('goal_milestones').delete().eq('goal_id', goalId)
       const { error } = await supabase.from('goal_milestones').insert(
         titles.map((title, i) => ({ goal_id: goalId, user_id: user.id, title, sort_order: i }))

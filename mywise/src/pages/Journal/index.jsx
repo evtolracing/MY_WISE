@@ -15,12 +15,13 @@ import { useJournal } from '@/hooks/useJournal'
 import { WiseDrawer } from '@/components/common/WiseDrawer'
 import AnimatedList from '@/components/common/AnimatedList'
 import { useStaggerAnimation } from '@/lib/entrance'
+import { palette } from '@/lib/palette'
 
 const MOOD_LABELS = { 1:'😔', 2:'😕', 3:'😐', 4:'🙂', 5:'😊', 6:'😄', 7:'🌟', 8:'🔥', 9:'✨', 10:'🚀' }
-const MOOD_COLORS = {
+const MOOD_COLORS = palette(() => ({
   1: '#E57373', 2: '#EF9A9A', 3: '#FFCC80', 4: '#FFF176', 5: '#A5D6A7',
   6: '#69F0AE', 7: '#40C4FF', 8: tokens.gold[400], 9: '#FFD700', 10: '#FF6B35',
-}
+}))
 
 const JOURNAL_PROMPTS = [
   "What am I most grateful for today?",

@@ -5,7 +5,6 @@ import { motion, AnimatePresence } from 'framer-motion'
 import Sidebar from './Sidebar'
 import Header from './Header'
 import BottomNav from './BottomNav'
-import ToastContainer from '../common/ToastContainer'
 import CommandPalette from '../common/CommandPalette'
 import FloatingAgentTracker from '../common/FloatingAgentTracker'
 import { useUIStore } from '@/store/ui'
@@ -101,8 +100,13 @@ export default function AppShell() {
         </Box>
       </Box>
 
-      {/* Global overlays */}
-      <ToastContainer />
+      {/* Global overlays.
+          ToastContainer used to be mounted here too. It renders store/ui's
+          `toasts` array — and nothing anywhere calls addToast(), because every
+          toast in the app goes through lib/toast.js to sonner (<WiseToaster/>
+          in App.jsx). So it was a fixed, empty, bottom-right element on every
+          page that could never show anything. The component is still in the
+          tree if that store is ever wired up; it is just not mounted. */}
       <CommandPalette />
       <FloatingAgentTracker />
 

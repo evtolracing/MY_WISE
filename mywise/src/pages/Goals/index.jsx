@@ -15,12 +15,15 @@ import { WiseDrawer } from '@/components/common/WiseDrawer'
 import { SpringCounter, SpringProgress } from '@/components/common/SpringAnimations'
 import { useStaggerAnimation } from '@/lib/entrance'
 import DocumentUploadButton from '@/components/documents/DocumentUploadButton'
+import { palette } from '@/lib/palette'
+import { useTaskProposals } from '@/hooks/useTaskProposals'
+import TaskProposalSheet from '@/components/wise/TaskProposalSheet'
 
-const AREA_COLORS = {
+const AREA_COLORS = palette(() => ({
   Work: tokens.gold[400], Health: tokens.sage[400],
   Learning: tokens.ice[400], Finance: tokens.status.warning,
   Family: tokens.status.error, Social: '#9B8EFF',
-}
+}))
 
 export default function GoalsPage() {
   const containerRef = useStaggerAnimation()
@@ -55,6 +58,16 @@ export default function GoalsPage() {
     }
     setDrawerOpen(false)
     setEditingGoal(null)
+  }
+
+  // Breaking a milestone (or a whole goal) into tasks. The proposal is held
+  // in the hook and shown in the sheet; nothing is written until Add.
+  const proposals = useTaskProposals()
+  const [applying, setApplying] = useState(false)
+
+  const handleApply = async (args) => {
+    setApplying(true)
+    try { await proposals.apply(args) } finally { setApplying(false) }
   }
 
   const handleGenerate = async ({ goalId, goalTitle }) => {
@@ -205,6 +218,8 @@ export default function GoalsPage() {
                 onAddMilestone={addMilestone}
                 onGenerate={handleGenerate}
                 isGenerating={generatingId === goal.id}
+                onBreakDown={proposals.breakdown}
+                breakingDown={proposals.loading}
               />
             </Grid>
           ))}
@@ -225,6 +240,15 @@ export default function GoalsPage() {
           onCancel={() => { setDrawerOpen(false); setEditingGoal(null) }}
         />
       </WiseDrawer>
+
+      {/* Review before anything is created. */}
+      <TaskProposalSheet
+        open={!!proposals.proposal}
+        proposal={proposals.proposal}
+        onClose={proposals.reset}
+        onApply={handleApply}
+        applying={applying}
+      />
 
     </Box>
   )

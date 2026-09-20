@@ -50,7 +50,19 @@ export function WiseTooltip({
 
   return (
     <>
-      <span ref={refs.setReference} {...getReferenceProps()} style={{ display: 'contents' }}>
+      {/* inline-flex, NOT `display: contents`.
+          This span is what floating-ui measures to decide where the bubble
+          goes. A `display: contents` element generates no box at all, so
+          getBoundingClientRect() returns 0,0,0,0 — and every tooltip in the
+          app was therefore positioned against a zero-sized rect at the top
+          left of the screen, nowhere near the thing it describes. autoUpdate's
+          ResizeObserver had nothing to observe either.
+          inline-flex is the smallest box that hugs its child exactly. */}
+      <span
+        ref={refs.setReference}
+        {...getReferenceProps()}
+        style={{ display: 'inline-flex', verticalAlign: 'middle' }}
+      >
         {children}
       </span>
 
@@ -136,7 +148,19 @@ export function WisePopover({
 
   return (
     <>
-      <span ref={refs.setReference} {...getReferenceProps()} style={{ display: 'contents' }}>
+      {/* inline-flex, NOT `display: contents`.
+          This span is what floating-ui measures to decide where the bubble
+          goes. A `display: contents` element generates no box at all, so
+          getBoundingClientRect() returns 0,0,0,0 — and every tooltip in the
+          app was therefore positioned against a zero-sized rect at the top
+          left of the screen, nowhere near the thing it describes. autoUpdate's
+          ResizeObserver had nothing to observe either.
+          inline-flex is the smallest box that hugs its child exactly. */}
+      <span
+        ref={refs.setReference}
+        {...getReferenceProps()}
+        style={{ display: 'inline-flex', verticalAlign: 'middle' }}
+      >
         {children}
       </span>
 

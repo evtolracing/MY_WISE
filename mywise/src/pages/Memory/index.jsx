@@ -48,6 +48,12 @@ function MemoryCard({ memory, onDelete, onPromote, onDemote }) {
         transition: 'border-color 0.12s',
         '&:hover': { borderColor: alpha(catMeta.color, 0.35) },
         '&:hover .mem-actions': { opacity: 1 },
+        // Touch has no hover, so without this the promote, demote and forget
+        // buttons on every memory are permanently invisible on a phone — the
+        // row's only actions, unreachable. The rest of the app already does
+        // this (Tasks rows, the Kanban card menu, Scripture); Memory was the
+        // one that was missed.
+        '@media (hover: none)': { '& .mem-actions': { opacity: 1 } },
       }}>
         <Box sx={{ fontSize: '0.95rem', mt: 0.15, flexShrink: 0 }}>{catMeta.emoji}</Box>
         <Box sx={{ flex: 1, minWidth: 0 }}>

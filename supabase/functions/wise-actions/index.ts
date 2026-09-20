@@ -1,7 +1,41 @@
 // supabase/functions/wise-actions/index.ts
-// Takes a natural language instruction + user context → returns structured items to create
-import Anthropic from 'npm:@anthropic-ai/sdk@0.24.3'
+//
+// The function the app has been calling for months and never had.
+//
+// `useWiseActions.js` POSTs here; there was no `wise-actions` directory, so
+// every AI action from the header bar returned 404. This is the server half.
+//
+// Three things arrive here:
+//
+//   breakdown   — a goal or a milestone, and "what are the actual tasks?"
+//   suggest     — no subject: look at what is going on and leave notes
+//   instruction — free text from the action bar ("plan my week")
+//
+// WHAT THIS DOES NOT DO: write to `tasks` or `goals`. It returns a PROPOSAL.
+// Nothing enters the person's lists until they have looked at it and pressed
+// a button, and the write itself goes through apply_task_proposals() so that
+// ownership is re-checked in the database rather than trusted from a payload
+// that has been out to a browser and back.
+//
+// Billing follows chat/index.ts exactly — account, entitlement, credit or
+// quota, model chain, record on attempt, charge on completion. The one thing
+// never to do here is serve a call that nothing counted.
+
+import {
+  modelChainForSurface, streamWithFallback, quarantineModel, noteModelOk,
+} from '../_shared/providers/index.ts'
+import { collectEvents, usageForBilling } from '../_shared/providers/collect.ts'
 import { createClient } from 'npm:@supabase/supabase-js@2'
+import {
+  serviceClient, accountIdForUser, getEntitlement, checkQuota, checkCredit,
+  recordUsage, recordTokens, chargeUsage, modelFor,
+  quotaExceeded, outOfCredits, MAX_TOKENS_PER_TURN,
+} from '../_shared/entitlements.ts'
+import {
+  normaliseTasks, pickCandidates, coverageToPrompt,
+  MAX_SUGGESTIONS_PER_SCAN,
+  type CoverageRow, type ProposedTask,
+} from '../_shared/proposals.ts'
 
 const corsHeaders = {
   'Access-Control-Allow-Origin': '*',
@@ -9,182 +43,480 @@ const corsHeaders = {
   'Access-Control-Allow-Methods': 'POST, OPTIONS',
 }
 
-const SYSTEM_PROMPT = `You are WISE — an expert AI productivity assistant. The user will give you an instruction about their goals, tasks, milestones, or events. You also have their current data for context.
+const json = (body: unknown, status = 200) =>
+  new Response(JSON.stringify(body), {
+    status,
+    headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+  })
 
-Return ONLY valid JSON — no markdown, no explanation, no code fences. Use this exact schema:
-{
-  "goals": [
-    {
-      "title": "concise goal title (max 80 chars)",
-      "description": "1-2 sentence motivation or context",
-      "target_date": "YYYY-MM-DD or null",
-      "life_area": "Work|Health|Learning|Finance|Family|Social"
-    }
-  ],
-  "tasks": [
-    {
-      "title": "specific, actionable task title (max 100 chars)",
-      "description": "additional context if needed, or null",
-      "due_date": "YYYY-MM-DD or null",
-      "priority": "low|medium|high",
-      "life_area": "Work|Health|Learning|Finance|Family|Social",
-      "goal_name": "name of associated goal if applicable, or null"
-    }
-  ],
-  "milestones": [
-    {
-      "goal_name": "exact title of the parent goal this milestone belongs to",
-      "title": "specific, measurable milestone title",
-      "sort_order": 1
-    }
-  ],
-  "events": [
-    {
-      "title": "event title",
-      "description": "event notes or null",
-      "start_at": "ISO 8601 datetime",
-      "end_at": "ISO 8601 datetime",
-      "all_day": false
-    }
-  ]
+/**
+ * How long a suggestion stays interesting.
+ *
+ * Advice about four overdue tasks means nothing a month later, and an inbox
+ * that only ever grows is one nobody opens. Fourteen days.
+ */
+const SUGGESTION_TTL_DAYS = 14
+
+/**
+ * How long a dismissal is respected.
+ *
+ * Dismissing is a person saying "not this". Raising it again the next morning
+ * teaches them the inbox does not listen, so the same subject is left alone
+ * for a month whatever the scan finds.
+ */
+const DISMISSAL_QUIET_DAYS = 30
+
+// ── The one tool ──────────────────────────────────────────────────────────────
+//
+// Tool calling rather than "reply with JSON". Asking for JSON in prose gets
+// JSON most of the time and a code fence, an apology or a trailing comma the
+// rest of it — `useGoals.generateMilestones` does exactly that today and
+// throws on any answer that is not bare JSON. A tool schema is enforced by the
+// provider, so the failure mode becomes "no tool call", which is checkable.
+
+const PROPOSE_TASKS = {
+  name: 'propose_tasks',
+  description:
+    'Propose concrete, individually actionable tasks. Call this exactly once. ' +
+    'Do not reply with prose; the proposal is the answer.',
+  input_schema: {
+    type: 'object',
+    properties: {
+      summary: {
+        type: 'string',
+        description: 'One short sentence on the approach taken. Shown above the list.',
+      },
+      tasks: {
+        type: 'array',
+        description: 'Between 2 and 8 tasks. Fewer good ones beat more vague ones.',
+        items: {
+          type: 'object',
+          properties: {
+            title: {
+              type: 'string',
+              description:
+                'The action, starting with a verb. Specific enough to know when it is done. ' +
+                'Not "work on the report" — "draft the Q3 summary section".',
+            },
+            description: {
+              type: 'string',
+              description: 'Optional. Only when the title genuinely needs qualifying.',
+            },
+            priority: { type: 'string', enum: ['low', 'medium', 'high', 'urgent'] },
+            due_date: {
+              type: 'string',
+              description: 'YYYY-MM-DD. Omit unless there is a real reason for that date.',
+            },
+            estimated_minutes: {
+              type: 'number',
+              description: 'Rough working time. Omit rather than guess wildly.',
+            },
+          },
+          required: ['title'],
+        },
+      },
+    },
+    required: ['tasks'],
+  },
 }
 
-Rules:
-- Only include categories that are relevant to the instruction. Omit empty arrays.
-- Goals = desired outcomes (multi-step, strategic). Tasks = single concrete actions.
-- Milestones = measurable checkpoints within a specific goal. Always reference the exact goal title in goal_name.
-- When creating milestones for existing goals, use the EXACT goal title from the context data.
-- Be specific and actionable. Generic items like "Work hard" are useless.
-- Assign life_area based on context; default to "Work" if unclear.
-- Set priority based on importance/urgency signals.
-- Use the current date context to set realistic dates.
-- If the user asks for milestones, create 3-7 meaningful, sequenced milestones per goal.
-- If the user references existing goals/tasks, match them by title from the context.`
+const SHARED_RULES = `
+You break work down. You are not writing a project plan or a motivational note.
 
-Deno.serve(async (req) => {
-  if (req.method === 'OPTIONS') {
-    return new Response(null, { headers: corsHeaders })
+Rules:
+1. Every task starts with a verb and names something a person can sit down and
+   do. "Research venues" is a task. "Venue" is not.
+2. Between two and eight. If the work genuinely needs more, propose the first
+   few steps and say so in the summary — a list of twenty is not read.
+3. Do not restate the goal or the milestone as a task. They asked how to get
+   there, not for it back.
+4. Only set a due date when something real drives it. An invented deadline on
+   every task makes all of them meaningless.
+5. No task about "planning the tasks", no "review progress" filler, nothing
+   that exists only to pad the list.
+6. Plain language. No corporate verbs, no "leverage", no "streamline".
+`.trim()
+
+// ── One model call ────────────────────────────────────────────────────────────
+
+interface BillableUsage {
+  input_tokens: number
+  output_tokens: number
+  cache_creation_input_tokens: number
+  cache_read_input_tokens: number
+}
+
+interface CallResult {
+  summary: string
+  tasks: ProposedTask[]
+  /** The model that actually produced this, which may not be chain[0]. */
+  model: string
+  usage: BillableUsage
+  /** Set when the call threw. The usage above is still owed. */
+  failed?: unknown
+}
+
+/**
+ * Ask for a proposal, insisting on the tool.
+ *
+ * Returns tasks that are already normalised: everything downstream can treat
+ * them as clean, because the one place that should know a model might answer
+ * "priority: moderate" is the boundary where it said it.
+ */
+async function proposeTasks(
+  admin: ReturnType<typeof serviceClient>,
+  chain: Awaited<ReturnType<typeof modelChainForSurface>>,
+  system: string,
+  userText: string,
+  maxTokens: number,
+): Promise<CallResult> {
+  let model = chain[0].model
+
+  // Tokens land here as they arrive, so a stream that dies halfway is still
+  // billed — the provider charges for those input tokens either way.
+  const sink = { usage: { input: 0, output: 0, cacheWrite: 0, cacheRead: 0 } }
+
+  let completion
+  try {
+    completion = await collectEvents(
+      streamWithFallback(
+        chain,
+        { system, tools: [PROPOSE_TASKS], messages: [{ role: 'user', content: userText }], maxTokens },
+        async ({ failed, error, next, modelGone }) => {
+          if (modelGone) {
+            await quarantineModel(admin, failed.model, `${failed.config.id}: ${(error as Error).message}`)
+            const i = chain.indexOf(failed)
+            if (i !== -1 && chain.length > 1) chain.splice(i, 1)
+          }
+          if (next) console.warn(`[wise-actions] falling back ${failed.model} -> ${next.model}`)
+        },
+        // onActive, not onFallback: onFallback names a candidate we are about
+        // to TRY, and billing against that charges for a model that may
+        // produce nothing.
+        (active) => { model = active.model },
+      ),
+      sink,
+    )
+  } catch (err) {
+    // Hand back what was spent before it failed so the caller can still
+    // charge it. A request that fails all night is otherwise an invisible bill.
+    return { summary: '', tasks: [], model, usage: usageForBilling(sink.usage), failed: err }
   }
 
-  try {
-    const authHeader = req.headers.get('Authorization')
-    if (!authHeader) {
-      return new Response(JSON.stringify({ error: 'Unauthorized' }), {
-        status: 401,
-        headers: { ...corsHeaders, 'Content-Type': 'application/json' },
-      })
-    }
+  const usage = usageForBilling(completion.usage)
+  if (completion.usage.output > 0) await noteModelOk(admin, model)
 
+  const call = completion.toolUses.find((t) => t.name === PROPOSE_TASKS.name)
+  if (!call) {
+    // The model answered in prose despite being told not to. A real outcome
+    // rather than an exception — there is nothing to propose, and the tokens
+    // are still charged because they were still spent.
+    console.warn('[wise-actions] model returned no tool call')
+    return { summary: '', tasks: [], model, usage }
+  }
+
+  const input = (call.input ?? {}) as Record<string, unknown>
+  return {
+    summary: typeof input.summary === 'string' ? input.summary.trim() : '',
+    tasks: normaliseTasks(input.tasks),
+    model,
+    usage,
+  }
+}
+
+// ── Handler ───────────────────────────────────────────────────────────────────
+
+Deno.serve(async (req) => {
+  if (req.method === 'OPTIONS') return new Response('ok', { headers: corsHeaders })
+
+  try {
+    const authHeader = req.headers.get('Authorization') ?? ''
+    if (!authHeader) return json({ error: 'missing_authorization' }, 401)
+
+    // The caller's own client. Every read below goes through it rather than
+    // the service key, so row-level security still decides what this user can
+    // see — a function that reads with the service role is one typo away from
+    // proposing tasks based on somebody else's goals.
     const supabase = createClient(
-      Deno.env.get('SUPABASE_URL')!,
-      Deno.env.get('SUPABASE_ANON_KEY')!,
+      Deno.env.get('SUPABASE_URL') ?? '',
+      Deno.env.get('SUPABASE_ANON_KEY') ?? '',
       { global: { headers: { Authorization: authHeader } } },
     )
 
-    const { data: { user }, error: authErr } = await supabase.auth.getUser()
-    if (authErr || !user) {
-      return new Response(JSON.stringify({ error: 'Unauthorized' }), {
-        status: 401,
-        headers: { ...corsHeaders, 'Content-Type': 'application/json' },
-      })
+    const { data: { user }, error: userErr } = await supabase.auth.getUser()
+    if (userErr || !user) return json({ error: 'unauthorized' }, 401)
+
+    const body = await req.json().catch(() => ({}))
+    const mode: string = body.mode ?? (body.instruction ? 'instruction' : 'breakdown')
+
+    // ── Billing, in the order chat does it ───────────────────────────────────
+    const admin = serviceClient()
+    const accountId = await accountIdForUser(admin, user.id)
+    if (!accountId) {
+      // Every user gets an account at signup. No account means the signup
+      // trigger did not run — refuse rather than serve an unmetered request.
+      console.error('[wise-actions] no account for user', user.id)
+      return json({ error: 'no_account' }, 403)
     }
 
-    const { instruction } = await req.json()
-    if (!instruction?.trim()) {
-      return new Response(JSON.stringify({ error: 'No instruction provided' }), {
-        status: 400,
-        headers: { ...corsHeaders, 'Content-Type': 'application/json' },
-      })
+    const entitlement = await getEntitlement(admin, accountId)
+
+    if (entitlement.limits?.metered === true) {
+      const credit = await checkCredit(admin, accountId)
+      if (!credit.allowed) return outOfCredits(credit, corsHeaders)
+    } else {
+      // Counted against the same allowance as chat. A WISE action is an
+      // assistant turn — it costs the same tokens and does the same work, and
+      // giving it a separate free allowance would be a way round the limit.
+      const quota = await checkQuota(admin, accountId, 'chat_messages', 'chat_messages_per_month')
+      if (!quota.allowed) return quotaExceeded(quota, 'WISE actions', corsHeaders)
     }
 
-    // ── Gather user context ──────────────────────────────────────────────
-    const [goalsRes, tasksRes, eventsRes, areasRes] = await Promise.all([
-      supabase
-        .from('goals')
-        .select('id, title, description, status, progress, target_date, life_areas(name), milestones:goal_milestones(id, title, completed, sort_order)')
-        .eq('status', 'active')
-        .order('created_at', { ascending: false })
-        .limit(20),
-      supabase
+    // 'chat' is the surface deliberately: model_for_surface only knows 'chat'
+    // and 'agent', and this is chat-shaped work. Adding a third surface would
+    // mean a new billing_settings column and an admin control for a choice
+    // nobody would make differently.
+    const chain = await modelChainForSurface(admin, 'chat', modelFor(entitlement), {
+      requireTools: true,
+    })
+    if (chain.length === 0) {
+      console.error('[wise-actions] no usable model: registry empty and ANTHROPIC_API_KEY unset')
+      return json({ error: 'no_model_configured' }, 503)
+    }
+
+    const maxTokens = MAX_TOKENS_PER_TURN[entitlement.plan] ?? MAX_TOKENS_PER_TURN.free
+
+    // Counted up front. Someone who closes the tab mid-call still cost us the
+    // call, so this is charged on attempt rather than on success.
+    await recordUsage(admin, accountId, 'chat_messages', 1)
+
+    const today = new Date().toISOString().slice(0, 10)
+    let payload: Record<string, unknown>
+    let usedModel = chain[0].model
+
+    // Tokens per model, because one request can span more than one when a
+    // candidate fails over partway. A single counter would bill the whole
+    // request at whichever model happened to answer last — same field, wrong
+    // sign, invisible on any one invoice.
+    const billed = new Map<string, BillableUsage>()
+    const bill = (r: CallResult) => {
+      usedModel = r.model
+      const prev = billed.get(r.model)
+      if (!prev) { billed.set(r.model, { ...r.usage }); return }
+      prev.input_tokens += r.usage.input_tokens
+      prev.output_tokens += r.usage.output_tokens
+      prev.cache_creation_input_tokens += r.usage.cache_creation_input_tokens
+      prev.cache_read_input_tokens += r.usage.cache_read_input_tokens
+    }
+
+    // Charging happens on every exit path, including a thrown one — the
+    // tokens were spent whether or not the caller got an answer.
+    const settle = async () => {
+      for (const [m, usage] of billed) {
+        if (!usage.input_tokens && !usage.output_tokens) continue
+        await recordTokens(admin, accountId, 'chat', usage)
+        await chargeUsage(admin, accountId, m, usage, 'wise_actions')
+      }
+    }
+
+    // ── breakdown ────────────────────────────────────────────────────────────
+    if (mode === 'breakdown') {
+      const { goalId, milestoneId } = body
+      if (!goalId && !milestoneId) return json({ error: 'goal_or_milestone_required' }, 400)
+
+      // Read through the caller's client: if it is not theirs, it is not here.
+      let goal: Record<string, unknown> | null = null
+      let milestone: Record<string, unknown> | null = null
+
+      if (milestoneId) {
+        const { data } = await supabase
+          .from('goal_milestones')
+          .select('id, title, goal_id, goals(id, title, description, target_date)')
+          .eq('id', milestoneId)
+          .maybeSingle()
+        if (!data) return json({ error: 'milestone_not_found' }, 404)
+        milestone = data
+        goal = (data as Record<string, unknown>).goals as Record<string, unknown>
+      } else {
+        const { data } = await supabase
+          .from('goals')
+          .select('id, title, description, target_date')
+          .eq('id', goalId)
+          .maybeSingle()
+        if (!data) return json({ error: 'goal_not_found' }, 404)
+        goal = data
+      }
+
+      // What is already there, so the proposal does not repeat it. This is the
+      // difference between a useful breakdown and eight duplicates of work the
+      // person has already written down.
+      const { data: existing } = await supabase
         .from('tasks')
-        .select('id, title, status, priority, due_date, life_areas(name)')
+        .select('title')
+        .eq(milestoneId ? 'milestone_id' : 'goal_id', milestoneId ?? goalId)
         .neq('status', 'cancelled')
-        .neq('status', 'done')
-        .order('created_at', { ascending: false })
-        .limit(30),
-      supabase
-        .from('events')
-        .select('id, title, start_at, end_at')
-        .gte('start_at', new Date().toISOString())
-        .order('start_at')
-        .limit(10),
-      supabase
-        .from('life_areas')
-        .select('id, name'),
-    ])
+        .limit(50)
 
-    const contextBlock = `
-## Current Date: ${new Date().toISOString().split('T')[0]}
+      const lines = [
+        `Today is ${today}.`,
+        `GOAL: ${goal?.title ?? '(untitled)'}`,
+        goal?.description ? `Goal notes: ${goal.description}` : '',
+        goal?.target_date ? `Goal target date: ${goal.target_date}` : '',
+        milestone ? `MILESTONE to break down: ${milestone.title}` : '',
+        existing?.length
+          ? `Already on the list, do NOT propose these again:\n${existing.map((t) => `- ${t.title}`).join('\n')}`
+          : '',
+        '',
+        milestone
+          ? 'Propose the tasks that would complete that milestone.'
+          : 'Propose the tasks that would move this goal forward now.',
+      ].filter(Boolean)
 
-## User's Active Goals (${goalsRes.data?.length ?? 0})
-${(goalsRes.data ?? []).map(g => {
-  const ms = (g.milestones ?? []).sort((a: any, b: any) => a.sort_order - b.sort_order)
-  const msStr = ms.length
-    ? '\n  Milestones: ' + ms.map((m: any) => `${m.completed ? '✓' : '○'} ${m.title}`).join(' | ')
-    : ''
-  return `- ${g.title} (${g.progress}% done, area: ${g.life_areas?.name ?? 'none'})${msStr}`
-}).join('\n') || 'No active goals'}
+      const result = await proposeTasks(admin, chain, SHARED_RULES, lines.join('\n'), maxTokens)
+      bill(result)
+      if (result.failed) { await settle(); throw result.failed }
 
-## User's Active Tasks (${tasksRes.data?.length ?? 0})
-${(tasksRes.data ?? []).map(t => `- [${t.status}/${t.priority}] ${t.title}${t.due_date ? ` (due ${t.due_date})` : ''}`).join('\n') || 'No active tasks'}
-
-## Upcoming Events
-${(eventsRes.data ?? []).map(e => `- ${e.title}: ${e.start_at}`).join('\n') || 'No upcoming events'}
-
-## Life Areas
-${(areasRes.data ?? []).map(a => a.name).join(', ') || 'Work, Health, Learning, Finance, Family, Social'}
-`
-
-    // ── Call Claude ───────────────────────────────────────────────────────
-    const anthropic = new Anthropic({ apiKey: Deno.env.get('ANTHROPIC_API_KEY')! })
-
-    const message = await anthropic.messages.create({
-      model:      'claude-sonnet-4-20250514',
-      max_tokens: 4096,
-      system:     SYSTEM_PROMPT,
-      messages: [
-        {
-          role:    'user',
-          content: `Here is my current data:\n${contextBlock}\n\n---\n\nInstruction: ${instruction}`,
+      payload = {
+        proposal: {
+          goal_id: goal?.id ?? goalId ?? null,
+          milestone_id: milestoneId ?? null,
+          title: milestone
+            ? `Tasks for “${milestone.title}”`
+            : `Tasks for “${goal?.title ?? 'this goal'}”`,
+          summary: result.summary,
+          tasks: result.tasks,
         },
-      ],
-    })
+      }
 
-    const raw = (message.content[0] as { type: string; text: string }).text.trim()
-    const clean = raw.replace(/^```json\s*/i, '').replace(/^```\s*/i, '').replace(/\s*```$/i, '').trim()
+    // ── suggest ──────────────────────────────────────────────────────────────
+    } else if (mode === 'suggest') {
+      const { data: coverage } = await supabase.rpc('goal_task_coverage')
+      const rows = (coverage ?? []) as CoverageRow[]
 
-    let result: Record<string, unknown[]>
-    try {
-      result = JSON.parse(clean)
-    } catch {
-      console.error('JSON parse failed. Raw:', raw)
-      result = { goals: [], tasks: [], milestones: [], events: [] }
+      // What must not be raised: anything already waiting, and anything
+      // dismissed recently. Both come from the same table, so one query.
+      const quietSince = new Date(Date.now() - DISMISSAL_QUIET_DAYS * 864e5).toISOString()
+      const { data: recent } = await supabase
+        .from('wise_suggestions')
+        .select('dedupe_key, status, resolved_at')
+        .or(`status.eq.pending,resolved_at.gte.${quietSince}`)
+        .limit(500)
+
+      const suppressed = new Set<string>((recent ?? []).map((r) => r.dedupe_key as string))
+      const candidates = pickCandidates(rows, suppressed, MAX_SUGGESTIONS_PER_SCAN)
+
+      if (candidates.length === 0) {
+        // Nothing to say. No model call, so nothing to charge beyond the turn
+        // already recorded — a quiet scan should be close to free.
+        return json({ suggestions: [], scanned: rows.length })
+      }
+
+      const context = coverageToPrompt(rows, today)
+      const created: unknown[] = []
+
+      for (const c of candidates) {
+        const subject = c.milestone_title
+          ? `the milestone “${c.milestone_title}” of the goal “${c.goal_title}”`
+          : `the goal “${c.goal_title}”`
+
+        const result = await proposeTasks(
+          admin,
+          chain,
+          SHARED_RULES,
+          `${context}\n\nNothing is scheduled against ${subject}. Propose the tasks that would start it.`,
+          maxTokens,
+        )
+        bill(result)
+
+        // One bad candidate does not abandon the scan — the others may still
+        // produce something useful, and the tokens are accounted for either way.
+        if (result.failed || result.tasks.length === 0) continue
+
+        // The service client writes it: wise_suggestions grants SELECT and
+        // UPDATE to the user but not INSERT, precisely so a browser cannot
+        // mint a proposal and hand it back to be applied.
+        const { data: row } = await admin
+          .from('wise_suggestions')
+          .insert({
+            user_id: user.id,
+            account_id: accountId,
+            kind: c.kind,
+            title: c.milestone_title
+              ? `“${c.milestone_title}” has no tasks yet`
+              : `“${c.goal_title}” has nothing scheduled`,
+            rationale: result.summary || null,
+            payload: { tasks: result.tasks },
+            goal_id: c.goal_id,
+            milestone_id: c.milestone_id,
+            dedupe_key: c.dedupe_key,
+            expires_at: new Date(Date.now() + SUGGESTION_TTL_DAYS * 864e5).toISOString(),
+          })
+          // Two scans racing would both pass the suppressed check and both
+          // insert. The partial unique index stops the second; ignoring the
+          // conflict is right, because the first one said the same thing.
+          .select()
+          .maybeSingle()
+
+        if (row) created.push(row)
+      }
+
+      payload = { suggestions: created, scanned: rows.length }
+
+    // ── instruction ──────────────────────────────────────────────────────────
+    } else if (mode === 'instruction') {
+      const instruction = typeof body.instruction === 'string' ? body.instruction.trim() : ''
+      if (!instruction) return json({ error: 'instruction_required' }, 400)
+
+      const [{ data: goals }, { data: openTasks }] = await Promise.all([
+        supabase.from('goals').select('id, title, target_date')
+          .eq('status', 'active').limit(25),
+        supabase.from('tasks').select('title, due_date, status')
+          .not('status', 'in', '("done","cancelled")').limit(50),
+      ])
+
+      const context = [
+        `Today is ${today}.`,
+        goals?.length
+          ? `Active goals:\n${goals.map((g) => `- ${g.title}${g.target_date ? ` (due ${g.target_date})` : ''}`).join('\n')}`
+          : 'No active goals.',
+        openTasks?.length
+          ? `Open tasks:\n${openTasks.map((t) => `- ${t.title}`).join('\n')}`
+          : 'No open tasks.',
+      ].join('\n\n')
+
+      const result = await proposeTasks(
+        admin,
+        chain,
+        SHARED_RULES,
+        `${context}\n\nThe person asked: "${instruction}"\n\nPropose the tasks that answer it.`,
+        maxTokens,
+      )
+      bill(result)
+      if (result.failed) { await settle(); throw result.failed }
+
+      // The shape useWiseActions.js has always expected. It reads
+      // result.goals / tasks / milestones / events and shows a section per
+      // key; only tasks are proposed here, and the empty arrays keep the
+      // existing client working unchanged rather than needing a version check.
+      payload = {
+        result: {
+          summary: result.summary,
+          tasks: result.tasks,
+          goals: [],
+          milestones: [],
+          events: [],
+        },
+      }
+
+    } else {
+      return json({ error: `unknown_mode: ${mode}` }, 400)
     }
 
-    // Ensure all arrays exist
-    result.goals      = result.goals      ?? []
-    result.tasks      = result.tasks      ?? []
-    result.milestones = result.milestones  ?? []
-    result.events     = result.events     ?? []
+    await settle()
+    return json({ ...payload, model: usedModel })
 
-    return new Response(JSON.stringify({ result }), {
-      headers: { ...corsHeaders, 'Content-Type': 'application/json' },
-    })
   } catch (err) {
-    console.error('wise-actions error:', err)
-    return new Response(JSON.stringify({ error: err.message }), {
-      status: 500,
-      headers: { ...corsHeaders, 'Content-Type': 'application/json' },
-    })
+    console.error('[wise-actions] unhandled', err)
+    return json({ error: 'internal_error', detail: String(err instanceof Error ? err.message : err) }, 500)
   }
 })

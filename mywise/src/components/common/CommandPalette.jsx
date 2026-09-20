@@ -63,7 +63,7 @@ export default function CommandPalette() {
 
   useEffect(() => {
     const handler = (e) => {
-      if ((e.metaKey || e.ctrlKey) && e.key === 'k') {
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
         e.preventDefault()
         toggleCommandPalette()
       }
@@ -91,11 +91,14 @@ export default function CommandPalette() {
   }, [commandPaletteOpen, selectedIndex, allItems, closeCommandPalette, executeCommand, toggleCommandPalette])
 
   useEffect(() => {
-    if (commandPaletteOpen) {
-      setQuery('')
-      setSelectedIndex(0)
-      setTimeout(() => inputRef.current?.focus(), 50)
-    }
+    if (!commandPaletteOpen) return undefined
+    setQuery('')
+    setSelectedIndex(0)
+    // Cleared on close. Without this, dismissing the palette inside the 50ms
+    // window still fired the focus afterwards, pulling focus back out of
+    // whatever the person had just clicked on.
+    const t = setTimeout(() => inputRef.current?.focus(), 50)
+    return () => clearTimeout(t)
   }, [commandPaletteOpen])
 
   useEffect(() => {
@@ -115,7 +118,7 @@ export default function CommandPalette() {
             display: 'flex',
             alignItems: 'flex-start',
             justifyContent: 'center',
-            pt: '15vh',
+            pt: { xs: '8dvh', sm: '15dvh' },
           }}
         >
           {/* Backdrop */}
