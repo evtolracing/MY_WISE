@@ -14,6 +14,7 @@ import { tokens } from '@/theme'
 // could not be saved: the column is a foreign key to life_areas.
 import { useLifeAreas } from '@/hooks/useLifeAreas'
 import { useProjects } from '@/hooks/useProjects'
+import { useSections } from '@/hooks/useSections'
 
 const PRIORITIES = [
   { value: 'low',    label: 'Low',    color: tokens.text.muted      },
@@ -40,6 +41,7 @@ function toDatetimeLocal(iso) {
 export default function TaskForm({ task, defaults, onSave, onCancel, loading }) {
   const { lifeAreas } = useLifeAreas()
   const { projects } = useProjects()
+  const { byProject: sectionsByProject } = useSections()
 
   const [form, setForm] = useState({
     title:             task?.title             ?? '',
@@ -53,6 +55,7 @@ export default function TaskForm({ task, defaults, onSave, onCancel, loading }) 
     // folder. It applies to creation only — an existing task's own folder is
     // never overridden by whatever the page happens to be filtered to.
     project_id:        task?.project_id        ?? (task ? '' : defaults?.project_id ?? ''),
+    section_id:        task?.section_id        ?? '',
     estimated_minutes: task?.estimated_minutes ?? '',
     tags:              task?.tags              ?? [],
     tagInput:          '',
@@ -84,8 +87,20 @@ export default function TaskForm({ task, defaults, onSave, onCancel, loading }) 
       // arrived with no life area, every time.
       life_area_id:      form.life_area_id || null,
       project_id:        form.project_id || null,
+      // Never sent without its folder. The database refuses a section that
+      // belongs to a different folder outright, and the chips below are
+      // cleared whenever the folder changes — this is the belt to that
+      // braces, for a form state that somehow got out of step.
+      section_id:        (form.project_id && form.section_id) || null,
     })
   }
+
+  // Changing the folder clears the section: the old one belongs to the old
+  // folder and cannot follow. Done on the way in rather than on save, so the
+  // chips below visibly change at the moment you change folder.
+  const setProject = (id) => setForm((f) => ({ ...f, project_id: id, section_id: '' }))
+
+  const sections = form.project_id ? (sectionsByProject.get(form.project_id) ?? []) : []
 
   return (
     <Box sx={{ display: 'flex', flexDirection: 'column', gap: 2.5 }}>
@@ -206,12 +221,42 @@ export default function TaskForm({ task, defaults, onSave, onCancel, loading }) 
                   key={p.id}
                   label={`${p.icon ?? '📁'} ${p.name}`}
                   size="small"
-                  onClick={() => set('project_id', on ? '' : p.id)}
+                  onClick={() => setProject(on ? '' : p.id)}
                   sx={{
                     cursor: 'pointer',
                     bgcolor: on ? alpha(p.color || tokens.gold[400], 0.15) : tokens.bg.overlay,
                     border: `1px solid ${on ? alpha(p.color || tokens.gold[400], 0.4) : tokens.border.default}`,
                     color: on ? (p.color || tokens.gold[400]) : tokens.text.secondary,
+                    fontWeight: on ? 600 : 400,
+                  }}
+                />
+              )
+            })}
+          </Box>
+        </Box>
+      )}
+
+      {/* Section — only once a folder is chosen AND that folder has parts.
+          Most folders are one plain list and should stay that way. */}
+      {sections.length > 0 && (
+        <Box>
+          <Typography sx={{ fontSize: '0.78rem', color: tokens.text.muted, mb: 1, fontWeight: 600, textTransform: 'uppercase', letterSpacing: '0.06em' }}>
+            Section
+          </Typography>
+          <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 0.75 }}>
+            {sections.map((sec) => {
+              const on = form.section_id === sec.id
+              return (
+                <Chip
+                  key={sec.id}
+                  label={sec.name}
+                  size="small"
+                  onClick={() => set('section_id', on ? '' : sec.id)}
+                  sx={{
+                    cursor: 'pointer',
+                    bgcolor: on ? alpha(tokens.gold[400], 0.15) : tokens.bg.overlay,
+                    border: `1px solid ${on ? alpha(tokens.gold[400], 0.4) : tokens.border.default}`,
+                    color: on ? tokens.gold[400] : tokens.text.secondary,
                     fontWeight: on ? 600 : 400,
                   }}
                 />

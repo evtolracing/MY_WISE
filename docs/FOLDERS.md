@@ -86,6 +86,7 @@ report how many tasks are in somebody else's folder.
 
 ```
 supabase/migrations/20260920030000_projects.sql
+supabase/migrations/20260920040000_task_sections.sql
 supabase functions deploy chat
 ```
 
@@ -128,6 +129,97 @@ everything — and on an account with one folder, the "only one match" branch
 would file the task into it. Every candidate row is therefore filtered again in
 JavaScript against the name that was actually asked for; the database query is
 a convenience, not the authority.
+
+## Sections: the parts of one folder
+
+`task_sections` — a named stage inside a folder, ordered by `sort_order`, with
+`tasks.section_id` pointing at it. Three levels, each answering a different
+question:
+
+| | What it answers |
+|---|---|
+| `life_area_id` | Where in your life this sits. Permanent. |
+| `project_id` | Which piece of work. Finite. |
+| `section_id` | Which part of that piece of work. Inside it. |
+
+Not nested folders. A section holds no sections, never moves between folders,
+and is absent from the sidebar. It is a heading inside one folder's list.
+
+### Two delete rules, differing on purpose
+
+```
+task_sections.project_id  ON DELETE CASCADE    — a section without its folder means nothing
+tasks.section_id          ON DELETE SET NULL   — the work survives
+```
+
+Delete a folder and its sections go with it, while every task inside them is
+left loose in the task list — the same shape the folder rule already had.
+Nothing anybody wrote down is destroyed by removing a container.
+
+### The invariant, and why it needs two answers
+
+A task's section must belong to the task's own folder. Two different things
+violate that, and they want opposite treatment:
+
+1. **The task is moved to another folder** and still carries its old section.
+   Not a mistake — that is a drag onto a folder chip, and it happens
+   constantly. The section is no longer applicable, so it is **cleared**.
+   Rejecting would make dragging between folders impossible.
+2. **Somebody sets `section_id` to a section of a different folder.** That is
+   a bad tool call or a stale form, and clearing it would file the task
+   nowhere while reporting success — the failure this codebase keeps coming
+   back to. It is **refused**.
+
+`check_task_section()` tells them apart by whether `section_id` itself changed
+in the statement: `TG_OP = 'INSERT' OR NEW.section_id IS DISTINCT FROM
+OLD.section_id`. Both branches are asserted in `scripts/test-sections.sql`,
+and both assertions have been checked by reintroducing the bug.
+
+A section also cannot be moved between folders at all — `freeze_task_section_project()`
+refuses it. Every task pointing at it would instantly be in a section belonging
+to a folder it is not in, and the trigger above has no way to tell that from a
+fresh mistake.
+
+### On screen
+
+Sections render whenever the list is showing one folder: filtered to it by
+chip, or grouped by folder. Not under any other grouping — "Demolition" beneath
+"Urgent" describes nothing.
+
+Empty sections are KEPT, which is the opposite of how folders and groups
+behave. A section is a heading you just authored and are about to drag tasks
+into; one that vanishes the moment it is empty cannot be created at all. A
+folder drops out when empty because it is discovered in that moment, not
+authored.
+
+## Finished work
+
+Ticking a task off drops it into a rolled-up **Completed** band at the foot of
+whatever section it was in — inside its folder when it has one, at the end of
+the list when it does not.
+
+Nothing moves in the database. Which half a task lands in is read off `status`
+at render time, so unticking it puts it straight back among the open ones with
+no bookkeeping, and there is no second folder holding a copy of anything. The
+alternative — a real `Completed` child folder per parent — would take the task
+out of the folder it actually belongs to, need somewhere to remember where to
+put it back, and double the length of the sidebar.
+
+Three details that matter:
+
+- **A delayed task is not a finished one.** It stays up with the open work. It
+  is still something you owe somebody, and filing it with the finished ones is
+  how it gets forgotten.
+- **Section headings count what is still open.** A folder with forty finished
+  tasks in it should not read as forty things left to do.
+- **`Done` filtered explicitly is shown plainly.** A Completed band holding
+  every row on the page with nothing above it is one more click for nothing.
+
+`visibleIds()` in `lib/grouping.js` exists because of this: shift-click
+measures a range against the ids on screen, in the order they appear, and
+"on screen" now excludes a rolled-up band and a collapsed section. Measured
+against the fetch order instead, a shift-drag selects rows the person never
+dragged over — which then get bulk-completed or bulk-deleted.
 
 ## What folders are not
 

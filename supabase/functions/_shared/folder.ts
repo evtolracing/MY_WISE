@@ -160,3 +160,72 @@ export async function resolveFolder(supabaseClient: any, name: unknown): Promise
     error: `No folder called "${name}". Create it first if you want one.`,
   }
 }
+
+/**
+ * Resolve a section name within one folder.
+ *
+ * Only ever called once the folder is known, because a section name means
+ * nothing on its own — three folders may each have a "Planning", and picking
+ * whichever Postgres returned first would file the task under a heading in
+ * somebody else's project.
+ *
+ * Same refusals as `resolveFolder`, for the same reason: a name that matches
+ * nothing or matches two is a question, not a licence to guess. The database
+ * would reject a section from the wrong folder anyway — this exists so the
+ * failure is a sentence rather than a constraint violation.
+ */
+export async function resolveSection(
+  supabaseClient: any,
+  projectId: string | null,
+  name: unknown,
+): Promise<FolderMatch> {
+  if (name == null || name === '') return { projectId: null, name: null }
+  if (typeof name !== 'string' || !name.trim()) {
+    return { projectId: null, name: null, error: 'A section name has to be text.' }
+  }
+  if (!projectId) {
+    return {
+      projectId: null,
+      name: null,
+      error: 'A section only exists inside a folder. Say which folder this belongs in.',
+    }
+  }
+
+  const wanted = normalise(name)
+
+  const { data, error } = await supabaseClient
+    .from('task_sections')
+    .select('id, name')
+    .eq('project_id', projectId)
+    .ilike('name', `%${escapeLike(wanted)}%`)
+    .limit(50)
+
+  if (error) {
+    return { projectId: null, name: null, error: 'Sections are not set up on this account yet.' }
+  }
+
+  // Filtered again in JS for the same reason resolveFolder does it: `*` is
+  // not escapable at the PostgREST layer, so the query can over-match.
+  const rows = ((data ?? []) as Array<{ id: string; name: string }>)
+    .filter((r) => normalise(r.name).includes(wanted))
+
+  const exact = rows.filter((r) => normalise(r.name) === wanted)
+  if (exact.length === 1) return { projectId: exact[0].id, name: exact[0].name }
+  if (rows.length === 1) return { projectId: rows[0].id, name: rows[0].name }
+
+  if (rows.length > 1) {
+    return {
+      projectId: null,
+      name: null,
+      error: `"${name}" matches more than one section: ${
+        rows.slice(0, 5).map((r) => `"${r.name}"`).join(', ')
+      }. Which one?`,
+    }
+  }
+
+  return {
+    projectId: null,
+    name: null,
+    error: `That folder has no section called "${name}". Create it first if you want one.`,
+  }
+}

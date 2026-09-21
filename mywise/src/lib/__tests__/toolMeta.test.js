@@ -132,15 +132,22 @@ describe('invalidation keys are real', () => {
   for (const file of readdirSync(join(SRC, 'hooks'))) {
     if (!file.endsWith('.js')) continue
     const src = readFileSync(join(SRC, 'hooks', file), 'utf8')
-    for (const m of src.matchAll(/all:\s*\['([a-z-]+)'\]/g)) roots.add(m[1])
-    for (const m of src.matchAll(/queryKey:\s*\['([a-z-]+)'/g)) roots.add(m[1])
+    // `[a-z_-]`, with the underscore. Without it this parser could not see
+    // ['life_areas'] or ['task_sections'] — so a tool invalidating either
+    // would be reported as a typo, and the fix would look like renaming a
+    // perfectly good key to get past the test.
+    for (const m of src.matchAll(/all:\s*\['([a-z_-]+)'\]/g)) roots.add(m[1])
+    for (const m of src.matchAll(/queryKey:\s*\['([a-z_-]+)'/g)) roots.add(m[1])
   }
 
   it('found the query keys to check against', () => {
     expect(roots.size).toBeGreaterThan(8)
-    // Spot-check the parser against keys we know exist.
+    // Spot-check the parser against keys we know exist, including the two
+    // with an underscore in them.
     expect(roots.has('tasks')).toBe(true)
     expect(roots.has('memories')).toBe(true)
+    expect(roots.has('life_areas')).toBe(true)
+    expect(roots.has('task_sections')).toBe(true)
   })
 
   for (const [name, meta] of Object.entries(TOOL_META)) {

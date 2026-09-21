@@ -2,7 +2,7 @@ import { useQuery, useMutation, useQueryClient, keepPreviousData } from '@tansta
 import { supabase } from '@/lib/supabase'
 import { useAuthStore } from '@/store/auth'
 import { toast } from '@/components/common/WiseToaster'
-import { withSchemaFallback } from '@/lib/pendingMigration'
+import { withSchemaFallback, isMissingSchema } from '@/lib/pendingMigration'
 
 // ─── Query keys ───────────────────────────────────────────────────────────────
 export const taskKeys = {
@@ -120,6 +120,7 @@ export function useTasks(filters) {
         scheduled_at:       data.scheduled_at ?? null,
         life_area_id:       data.life_area_id ?? null,
         project_id:         data.project_id ?? null,
+        section_id:         data.section_id ?? null,
         parent_task_id:     data.parent_task_id ?? null,
         tags:               data.tags ?? [],
         recurrence:         data.recurrence ?? null,
@@ -134,7 +135,7 @@ export function useTasks(filters) {
       const { data: task } = await withSchemaFallback({
         preferred: () => supabase.from('tasks').insert(row).select(RETURN_SELECT).single(),
         fallback:  () => {
-          const { project_id: _dropped, ...rest } = row
+          const { project_id: _folder, section_id: _section, ...rest } = row
           return supabase.from('tasks').insert(rest).select(RETURN_SELECT).single()
         },
       })
@@ -250,7 +251,14 @@ export function useTasks(filters) {
     },
     onError: (err, vars, ctx) => {
       if (ctx?.prev) rollbackAll(qc, ctx.prev)
-      toast.error(`Could not update ${vars?.ids?.length ?? 0} tasks`)
+      // Moving a selection into a folder is the one bulk update that can name
+      // a column the database has not got yet. "Could not update 5 tasks" is
+      // true and tells nobody anything.
+      toast.error(
+        isMissingSchema(err) && 'project_id' in (vars?.updates ?? {})
+          ? 'Folders need one more database migration (20260920030000_projects.sql) before they work.'
+          : `Could not update ${vars?.ids?.length ?? 0} tasks`,
+      )
     },
     onSuccess: (rows, vars) => {
       invalidateTaskWrites(qc)

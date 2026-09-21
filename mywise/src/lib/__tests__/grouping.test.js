@@ -1,6 +1,7 @@
 import { describe, it, expect } from 'vitest'
 import {
   groupTasks, dueBucket, filterByTag, tagsInUse, localDayString,
+  splitCompleted, splitGroups, visibleIds, splitBySection,
   GROUP_MODES, isGroupMode,
 } from '../grouping'
 
@@ -160,6 +161,197 @@ describe('no grouping', () => {
   it('knows which modes exist', () => {
     expect(isGroupMode('project')).toBe(true)
     expect(isGroupMode('by-vibes')).toBe(false)
+  })
+})
+
+describe('finished work moves to the bottom of its section', () => {
+  const done = (over = {}) => task({ status: 'done', ...over })
+
+  it('splits open from done', () => {
+    const list = [done(), task(), done(), task({ status: 'in_progress' })]
+    const { open, done: finished } = splitCompleted(list)
+    expect(open).toHaveLength(2)
+    expect(finished).toHaveLength(2)
+  })
+
+  it('does not treat a paused task as finished', () => {
+    // A delayed task is still work you owe somebody. Filed with the finished
+    // ones it is never seen again.
+    const { open, done: finished } = splitCompleted([task({ status: 'delayed' })])
+    expect(open).toHaveLength(1)
+    expect(finished).toHaveLength(0)
+  })
+
+  it('puts the most recently finished first', () => {
+    const list = [
+      done({ title: 'old',   completed_at: '2026-09-01T10:00:00Z' }),
+      done({ title: 'new',   completed_at: '2026-09-17T10:00:00Z' }),
+      done({ title: 'mid',   completed_at: '2026-09-10T10:00:00Z' }),
+    ]
+    expect(splitCompleted(list).done.map((t) => t.title)).toEqual(['new', 'mid', 'old'])
+  })
+
+  it('sorts rows with no completed_at last rather than to the top', () => {
+    // A NaN comparison would leave them wherever they happened to be, which
+    // in practice means a row finished two years ago heading the list.
+    const list = [
+      done({ title: 'unknown' }),
+      done({ title: 'known', completed_at: '2026-09-17T10:00:00Z' }),
+    ]
+    expect(splitCompleted(list).done.map((t) => t.title)).toEqual(['known', 'unknown'])
+  })
+
+  it('survives nothing at all', () => {
+    expect(splitCompleted(undefined)).toEqual({ open: [], done: [] })
+  })
+
+  it('loses nothing', () => {
+    const list = [done(), task(), done(), task(), task({ status: 'delayed' })]
+    const { open, done: finished } = splitCompleted(list)
+    expect(open.length + finished.length).toBe(list.length)
+  })
+})
+
+describe('splitGroups', () => {
+  it('splits every section', () => {
+    const groups = groupTasks(
+      [task({ project_id: 'p1' }), task({ project_id: 'p1', status: 'done' })],
+      'project', { projects },
+    )
+    const [section] = splitGroups(groups)
+    expect(section.open).toHaveLength(1)
+    expect(section.done).toHaveLength(1)
+    expect(section.label).toBe('Kitchen remodel')
+  })
+
+  it('leaves them whole when asked not to split', () => {
+    // Filtering to Done and then being handed a Completed band containing the
+    // entire page is one more click for nothing.
+    const groups = groupTasks([task({ status: 'done' })], 'none', {})
+    const [section] = splitGroups(groups, false)
+    expect(section.open).toHaveLength(1)
+    expect(section.done).toHaveLength(0)
+  })
+})
+
+describe('visibleIds', () => {
+  const sections = [
+    { key: 'a', open: [{ id: 'a1' }, { id: 'a2' }], done: [{ id: 'a3' }] },
+    { key: 'b', open: [{ id: 'b1' }], done: [{ id: 'b2' }] },
+  ]
+
+  it('is what the eye sees, in that order', () => {
+    expect(visibleIds(sections, { collapsedSections: new Set(), expandedDone: new Set() }))
+      .toEqual(['a1', 'a2', 'b1'])
+  })
+
+  it('includes a Completed band once it is opened', () => {
+    expect(visibleIds(sections, { collapsedSections: new Set(), expandedDone: new Set(['a']) }))
+      .toEqual(['a1', 'a2', 'a3', 'b1'])
+  })
+
+  it('skips a rolled-up section entirely', () => {
+    // Shift-clicking a range that spans a collapsed section must not select
+    // the rows inside it — you cannot see what you would be acting on.
+    expect(visibleIds(sections, { collapsedSections: new Set(['a']), expandedDone: new Set(['a']) }))
+      .toEqual(['b1'])
+  })
+
+  it('survives being handed nothing', () => {
+    expect(visibleIds()).toEqual([])
+    expect(visibleIds([{ key: 'a' }], {})).toEqual([])
+  })
+})
+
+describe('sections inside a folder', () => {
+  const sections = [
+    { id: 's1', name: 'Demolition', project_id: 'p1' },
+    { id: 's2', name: 'Plumbing',   project_id: 'p1' },
+  ]
+
+  it('returns null when the folder has no sections', () => {
+    // So the caller can render a plain list rather than a single heading
+    // called "Unsectioned" over everything.
+    expect(splitBySection([task()], [])).toBeNull()
+    expect(splitBySection([task()], undefined)).toBeNull()
+  })
+
+  it('files each task under its section, in the order they were arranged', () => {
+    const list = [
+      task({ section_id: 's2', title: 'pipe' }),
+      task({ section_id: 's1', title: 'smash' }),
+    ]
+    const parts = splitBySection(list, sections)
+    expect(parts.map((p) => p.name)).toEqual(['Demolition', 'Plumbing'])
+    expect(parts[0].tasks[0].title).toBe('smash')
+  })
+
+  it('keeps a section that is empty', () => {
+    // The opposite of how folders behave, on purpose: a section is a heading
+    // you just made and are about to drag things into. One that disappears
+    // the moment it is empty cannot be created at all.
+    const parts = splitBySection([task({ section_id: 's1' })], sections)
+    expect(parts.map((p) => p.name)).toEqual(['Demolition', 'Plumbing'])
+    expect(parts[1].tasks).toHaveLength(0)
+  })
+
+  it('puts anything unfiled in an Unsectioned bucket, last', () => {
+    const parts = splitBySection([task({ section_id: null }), task({ section_id: 's1' })], sections)
+    expect(parts.map((p) => p.name)).toEqual(['Demolition', 'Plumbing', 'Unsectioned'])
+  })
+
+  it('leaves out Unsectioned when everything is filed', () => {
+    const parts = splitBySection([task({ section_id: 's1' })], sections)
+    expect(parts.map((p) => p.name)).not.toContain('Unsectioned')
+  })
+
+  it('treats a task pointing at a section of another folder as unsectioned', () => {
+    // The database forbids this, but a stale row in the cache during a move
+    // must still render somewhere rather than falling off the page.
+    const parts = splitBySection([task({ section_id: 'gone' })], sections)
+    expect(parts.find((p) => p.name === 'Unsectioned').tasks).toHaveLength(1)
+  })
+
+  it('loses nothing', () => {
+    const list = [
+      task({ section_id: 's1' }), task({ section_id: 's2' }),
+      task({ section_id: null }), task({ section_id: 'gone' }),
+    ]
+    const total = splitBySection(list, sections).reduce((n, p) => n + p.tasks.length, 0)
+    expect(total).toBe(4)
+  })
+
+  it('survives being handed no tasks', () => {
+    const parts = splitBySection(undefined, sections)
+    expect(parts).toHaveLength(2)
+    expect(parts.every((p) => p.tasks.length === 0)).toBe(true)
+  })
+})
+
+describe('visibleIds with sections', () => {
+  const sections = [{
+    key: 'p1',
+    open: [{ id: 'x' }, { id: 'y' }, { id: 'z' }],
+    done: [{ id: 'd' }],
+  }]
+
+  it('walks the parts in their own order, not the fetch order', () => {
+    // The rows are rendered part by part, so a shift-drag down the screen
+    // has to measure against that order or it selects rows from elsewhere.
+    const partsOf = () => [
+      { tasks: [{ id: 'z' }] },
+      { tasks: [{ id: 'x' }, { id: 'y' }] },
+    ]
+    expect(visibleIds(sections, { partsOf })).toEqual(['z', 'x', 'y'])
+  })
+
+  it('falls back to the plain open list when there are no parts', () => {
+    expect(visibleIds(sections, { partsOf: () => null })).toEqual(['x', 'y', 'z'])
+  })
+
+  it('still appends the Completed band when it is open', () => {
+    expect(visibleIds(sections, { partsOf: () => null, expandedDone: new Set(['p1']) }))
+      .toEqual(['x', 'y', 'z', 'd'])
   })
 })
 

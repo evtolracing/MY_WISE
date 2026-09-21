@@ -150,6 +150,128 @@ export function groupTasks(tasks, mode, { projects = [], lifeAreas = [], now = n
 }
 
 /**
+ * Split a list into what is still open and what is finished.
+ *
+ * Finished work is real — it is the answer to "what did I get through this
+ * week" and it is how you notice you have already done the thing you were
+ * about to start. So it is tucked away rather than hidden: every section of
+ * the list ends with its own collapsed Completed band.
+ *
+ * `delayed` is NOT done. A paused task is still work you owe somebody, and
+ * filing it with the finished ones is how it gets forgotten.
+ *
+ * The done half comes back most-recently-finished first, which is the order
+ * that makes it readable. `completed_at` can be missing on rows finished
+ * before it was recorded, or written by a client that forgot it; those sort
+ * last rather than jumping to the top on a NaN comparison.
+ */
+export function splitCompleted(tasks) {
+  const open = []
+  const done = []
+  for (const task of tasks ?? []) {
+    if (task?.status === 'done') done.push(task)
+    else open.push(task)
+  }
+
+  done.sort((a, b) => {
+    const at = Date.parse(a?.completed_at ?? '')
+    const bt = Date.parse(b?.completed_at ?? '')
+    if (Number.isNaN(at) && Number.isNaN(bt)) return 0
+    if (Number.isNaN(at)) return 1
+    if (Number.isNaN(bt)) return -1
+    return bt - at
+  })
+
+  return { open, done }
+}
+
+/**
+ * The same split, applied to every section at once.
+ *
+ * `split` false leaves each section whole — which is what you want when the
+ * person has explicitly filtered to Done, where a Completed band holding
+ * every row on the page and nothing above it is just an extra click.
+ */
+export function splitGroups(groups, split = true) {
+  return (groups ?? []).map((group) => {
+    if (!split) return { ...group, open: group.tasks, done: [] }
+    const { open, done } = splitCompleted(group.tasks)
+    return { ...group, open, done }
+  })
+}
+
+/**
+ * Split one folder's open tasks into its named sections.
+ *
+ * Returns `[{ key, name, tasks }]` in the order the person arranged the
+ * sections, with an "Unsectioned" bucket last for whatever is not in one.
+ *
+ * Empty sections are KEPT, which is the opposite of how folders and groups
+ * behave — and deliberately. A section is a heading you made on purpose and
+ * are about to drag tasks into; one that vanishes the moment it is empty is a
+ * heading you cannot create. Folders drop out when empty because they are
+ * discovered, not authored, in that moment.
+ *
+ * `null` when the folder has no sections at all, so a caller can tell "this
+ * folder is not organised into parts" from "it is, and they are all empty" —
+ * and render a plain list for the first.
+ */
+export function splitBySection(tasks, sections) {
+  if (!sections?.length) return null
+
+  const buckets = new Map(
+    sections.map((s) => [s.id, { key: s.id, name: s.name, sectionId: s.id, tasks: [] }]),
+  )
+  const loose = { key: '__unsectioned', name: 'Unsectioned', sectionId: null, tasks: [] }
+
+  for (const task of tasks ?? []) {
+    const bucket = task?.section_id == null ? null : buckets.get(task.section_id)
+    if (bucket) bucket.tasks.push(task)
+    else loose.tasks.push(task)
+  }
+
+  const out = [...buckets.values()]
+  // Only when it holds something. An "Unsectioned (0)" under a folder whose
+  // every task is filed is a heading describing nothing.
+  if (loose.tasks.length > 0) out.push(loose)
+  return out
+}
+
+/**
+ * Every id that is actually on screen, in the order it appears.
+ *
+ * This is what shift-click measures a range against and what "Select all"
+ * selects, so it has to match what the eye sees: sections in order, open
+ * tasks then the completed ones, and nothing from a section that is rolled
+ * up. Ranges drawn against the unsorted fetch order select rows the person
+ * did not drag over.
+ */
+export function visibleIds(sections, { collapsedSections, expandedDone, partsOf } = {}) {
+  const ids = []
+  for (const section of sections ?? []) {
+    if (collapsedSections?.has(section.key)) continue
+
+    // A folder broken into named parts renders its open tasks part by part,
+    // so the ids have to come out in that order rather than the order they
+    // arrived in — otherwise a shift-drag down the screen selects rows from
+    // somewhere else entirely.
+    const parts = partsOf?.(section)
+    if (parts) {
+      for (const part of parts) {
+        for (const task of part.tasks ?? []) ids.push(task.id)
+      }
+    } else {
+      for (const task of section.open ?? []) ids.push(task.id)
+    }
+
+    if (expandedDone?.has(section.key)) {
+      for (const task of section.done ?? []) ids.push(task.id)
+    }
+  }
+  return ids
+}
+
+/**
  * Filters applied in the browser rather than in the query.
  *
  * Status, priority, life area, folder and search are all columns and go to

@@ -28,7 +28,7 @@ import { insertWithOptional, updateWithOptional } from '../_shared/schemaFallbac
 import { resolveTaskLink } from '../_shared/taskLink.ts'
 // Turning a folder somebody named out loud into a folder id, refusing rather
 // than guessing when the name is ambiguous, archived or unknown.
-import { resolveFolder, findFolderByExactName } from '../_shared/folder.ts'
+import { resolveFolder, findFolderByExactName, resolveSection } from '../_shared/folder.ts'
 // Destroying things, and moving a lot of things at once, ask first. See the
 // module for why the confirmation is a sentence rather than a modal.
 import { CONFIRMED_PROPERTY, requireConfirmation, plural } from '../_shared/confirmation.ts'
@@ -62,6 +62,7 @@ const WISE_TOOLS = [
         goal_name:       { type: 'string', description: 'Attach this task to a goal, by name or partial name. Use when the task is work towards something they are already tracking.' },
         milestone_title: { type: 'string', description: 'Attach this task to a specific milestone, by title or partial title. When every task under a milestone is done, the milestone completes itself and the goal advances.' },
         folder:          { type: 'string', description: 'File this task in one of their existing folders, by name. A folder is a finite piece of work like "Kitchen remodel" — different from life_area, which is a permanent part of their life. Only use a folder they already have; call list_folders if you are not sure.' },
+        section:         { type: 'string', description: 'A named part of that folder, e.g. "Demolition" inside "Kitchen remodel". Requires folder. Only use a section the folder already has — list_folders reports them.' },
       },
       required: ['title'],
     },
@@ -74,6 +75,18 @@ const WISE_TOOLS = [
       properties: {
         include_archived: { type: 'boolean', description: 'Also list folders they have finished and archived. Default false.' },
       },
+    },
+  },
+  {
+    name: 'create_section',
+    description: 'Add a named section to an existing folder — one of the stages that folder breaks into, like "Demolition" or "Plumbing". Use when the user asks to break a folder up, or when they are clearly describing stages and have agreed. Do not section a folder with four tasks in it.',
+    input_schema: {
+      type: 'object',
+      properties: {
+        folder: { type: 'string', description: 'The folder this section belongs to, by name' },
+        name:   { type: 'string', description: 'What this part of the work is called' },
+      },
+      required: ['folder', 'name'],
     },
   },
   {
@@ -826,6 +839,21 @@ A task can have both. "Get three quotes" is Family, in the Kitchen remodel.
 - Do not offer to reorganise work they have not mentioned. Somebody asking
   where to put one task has not asked you to audit the other forty.
 
+**Sections** are the named parts of one folder — "Demolition", "Plumbing",
+"Tiling" inside "Kitchen remodel". A folder can have none, which is the right
+shape for most of them.
+
+- Pass one as **section**, alongside **folder**. A section without a folder is
+  meaningless and will be refused.
+- **list_folders** tells you which sections each folder has. Use only ones
+  that exist; if the name they said is not there, say so and offer to add it.
+- **create_section** when they ask to break a folder into stages, or describe
+  stages and agree. Never for a folder with a handful of tasks in it — three
+  headings over four tasks is worse than no headings.
+- Moving a task to a different folder drops its section, because the section
+  belonged to the folder it left. If they move something and want it under a
+  heading in the new folder, that is a second instruction.
+
 ## CRITICAL: Rescheduling vs Creating — READ THIS CAREFULLY
 - NEVER use create_task to reschedule, move, or modify existing tasks. That creates DUPLICATES which is a critical bug.
 - When the user says "reschedule", "move", "push", "change time", "set to Thursday", "start again Thursday", "schedule Mon-Fri 9-3", etc. — that means UPDATE existing tasks, NEVER CREATE new ones.
@@ -1003,6 +1031,12 @@ async function executeTool(toolName, toolInput, supabaseClient, userId, session 
       const folder = await resolveFolder(supabaseClient, toolInput.folder)
       if (folder.error) return { success: false, error: folder.error }
 
+      // A section only means something inside a folder, so it is resolved
+      // against the folder that was just found. Same refusals: a name that
+      // matches nothing or matches two is a question.
+      const section = await resolveSection(supabaseClient, folder.projectId, toolInput.section)
+      if (section.error) return { success: false, error: section.error }
+
       // ── DUPLICATE GUARD: fetch ALL user tasks and do fuzzy matching ──
       const { data: allTasks } = await supabaseClient
         .from('tasks')
@@ -1055,11 +1089,12 @@ async function executeTool(toolName, toolInput, supabaseClient, userId, session 
         if (link.milestoneId)       updateFields.milestone_id = link.milestoneId
         if (link.goalId)            updateFields.goal_id = link.goalId
         if (folder.projectId)       updateFields.project_id = folder.projectId
+        if (section.projectId)      updateFields.section_id = section.projectId
 
         const { data, error, degraded } = await updateWithOptional(
           () => supabaseClient.from('tasks'),
           updateFields,
-          ['milestone_id', 'goal_id', 'project_id'],
+          ['milestone_id', 'goal_id', 'project_id', 'section_id'],
           (q) => q.eq('id', match.id),
         )
 
@@ -1073,7 +1108,10 @@ async function executeTool(toolName, toolInput, supabaseClient, userId, session 
         // nothing contradicting its own assumption and tells them the task is
         // in a folder it never reached — the insert branch below guards
         // exactly this, and this branch used to not.
-        if (folder.name && !degraded.includes('project_id')) msg += `, in ${folder.name}`
+        if (folder.name && !degraded.includes('project_id')) {
+          msg += `, in ${folder.name}`
+          if (section.name && !degraded.includes('section_id')) msg += ` › ${section.name}`
+        }
         if (folder.name && degraded.includes('project_id')) {
           msg += '. It could not be put in that folder — that part of the database has not been updated yet.'
         }
@@ -1104,8 +1142,11 @@ async function executeTool(toolName, toolInput, supabaseClient, userId, session 
           // Same treatment, one migration later: 20260920030000 adds this,
           // and a task in no folder beats no task at all.
           project_id:   folder.projectId,
+          // 20260920040000. Same treatment again: a task in the folder but
+          // not under a heading beats no task.
+          section_id:   section.projectId,
         },
-        ['milestone_id', 'goal_id', 'origin', 'project_id'],
+        ['milestone_id', 'goal_id', 'origin', 'project_id', 'section_id'],
       )
 
       if (error) return { success: false, error: error.message }
@@ -1117,7 +1158,10 @@ async function executeTool(toolName, toolInput, supabaseClient, userId, session 
       if (link.label && !degraded.length) message += ` under ${link.label}`
       // Said only when the column actually took. Claiming a folder that was
       // dropped by the fallback is the same lie as claiming a goal link.
-      if (folder.name && !degraded.includes('project_id')) message += ` in ${folder.name}`
+      if (folder.name && !degraded.includes('project_id')) {
+        message += ` in ${folder.name}`
+        if (section.name && !degraded.includes('section_id')) message += ` › ${section.name}`
+      }
       if (folder.name && degraded.includes('project_id')) {
         message += '. It could not be put in that folder — that part of the database has not been updated yet.'
       }
@@ -1163,6 +1207,21 @@ async function executeTool(toolName, toolInput, supabaseClient, userId, session 
         .from('project_progress')
         .select('project_id, total, open, overdue')
 
+      // And one for every section. Without this the model has no way to know
+      // a folder has parts, so it files everything at the top level and the
+      // person has to move it all by hand afterwards.
+      const { data: sectionRows } = await supabaseClient
+        .from('task_sections')
+        .select('project_id, name, sort_order')
+        .order('sort_order', { ascending: true })
+
+      const sectionsFor = new Map<string, string[]>()
+      for (const row of (sectionRows ?? []) as Array<{ project_id: string; name: string }>) {
+        const list = sectionsFor.get(row.project_id) ?? []
+        list.push(row.name)
+        sectionsFor.set(row.project_id, list)
+      }
+
       // Typed explicitly: inferred from the destructured tuple the value
       // comes out as `{}`, and `.open` on that does not compile.
       const byId = new Map<string, { open: number; total: number }>(
@@ -1179,7 +1238,67 @@ async function executeTool(toolName, toolInput, supabaseClient, userId, session 
           archived:    f.status === 'archived' ? true : undefined,
           open:        byId.get(f.id)?.open ?? 0,
           total:       byId.get(f.id)?.total ?? 0,
+          sections:    sectionsFor.get(f.id),
         })),
+      }
+    }
+
+    case 'create_section': {
+      const target = await resolveFolder(supabaseClient, toolInput.folder)
+      if (target.error) return { success: false, error: target.error }
+      if (!target.projectId) {
+        return { success: false, error: 'Which folder should this section go in?' }
+      }
+
+      const sectionName = typeof toolInput.name === 'string' ? toolInput.name.trim() : ''
+      if (!sectionName) return { success: false, error: 'A section needs a name.' }
+
+      // Already there? That is the section they meant, not a failure — and
+      // certainly not a reason to make a second one beside it.
+      const existing = await resolveSection(supabaseClient, target.projectId, sectionName)
+      if (existing.projectId && existing.name?.toLowerCase() === sectionName.toLowerCase()) {
+        return {
+          success: true,
+          created: false,
+          section: existing.name,
+          message: `"${target.name}" already has a "${existing.name}" section.`,
+        }
+      }
+
+      // Appended, not inserted: a new stage goes at the end of the list
+      // unless somebody says otherwise, and the order is theirs to arrange.
+      const { count } = await supabaseClient
+        .from('task_sections')
+        .select('id', { count: 'exact', head: true })
+        .eq('project_id', target.projectId)
+
+      const { data: made, error } = await supabaseClient
+        .from('task_sections')
+        .insert({
+          user_id:    userId,
+          project_id: target.projectId,
+          name:       sectionName,
+          sort_order: count ?? 0,
+        })
+        .select('id, name')
+        .single()
+
+      if (error) {
+        if (error.code === '23505') {
+          return { success: false, error: `"${target.name}" already has a section called "${sectionName}".` }
+        }
+        if (error.code === '42P01' || error.code === 'PGRST205') {
+          return { success: false, error: 'Sections are not set up on this account yet.' }
+        }
+        return { success: false, error: error.message }
+      }
+
+      return {
+        success: true,
+        created: true,
+        section: made.name,
+        folder: target.name,
+        message: `Added "${made.name}" to ${target.name}. It is empty — put the tasks in it next.`,
       }
     }
 

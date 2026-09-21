@@ -34,6 +34,7 @@ import {
   FlagRounded, ScheduleRounded, RepeatRounded,
   LoopRounded, LocalFireDepartmentRounded,
   FolderRounded, CreateNewFolderRounded, DriveFileMoveRounded,
+  SegmentRounded,
 } from '@mui/icons-material'
 import { palette } from '@/lib/palette'
 import { tokens } from '@/theme'
@@ -80,6 +81,9 @@ export const TOOL_META = {
   list_folders:          { label: 'Checking folders',       tone: 'gold',    icon: FolderRounded,            invalidates: ['projects'], writes: false },
   create_folder:         { label: 'Making a folder',        tone: 'gold',    icon: CreateNewFolderRounded,   invalidates: ['projects'], writes: true },
   move_tasks_to_folder:  { label: 'Filing tasks',           tone: 'gold',    icon: DriveFileMoveRounded,     invalidates: ['tasks', 'projects'], writes: true },
+  // Invalidates the task lists too: a new heading changes how the folder is
+  // drawn, not just what sections exist.
+  create_section:        { label: 'Adding a section',       tone: 'gold',    icon: SegmentRounded,           invalidates: ['task_sections', 'tasks'], writes: true },
 
   // ── Calendar ─────────────────────────────────────────────────────────────
   create_event:          { label: 'Adding to calendar',     tone: 'ice',     icon: CalendarTodayRounded,     invalidates: ['events'], writes: true },

@@ -18,6 +18,7 @@ import { supabase } from '@/lib/supabase'
 import { useAuthStore } from '@/store/auth'
 import { toast } from '@/components/common/WiseToaster'
 import { taskKeys } from '@/hooks/useTasks'
+import { isMissingSchema } from '@/lib/pendingMigration'
 
 export const projectKeys = {
   all:      ['projects'],
@@ -26,6 +27,10 @@ export const projectKeys = {
 }
 
 const EMPTY = []
+
+// A distinct empty array, so "no folders" and "folders do not exist on this
+// database yet" are two different answers rather than one.
+const MISSING = []
 
 /**
  * Postgres reports a duplicate name as a unique-violation on an index whose
@@ -41,6 +46,13 @@ export function folderErrorMessage(error, fallback) {
   }
   if (code === '23514' || /projects_name_not_blank/.test(msg)) {
     return 'A folder needs a name.'
+  }
+  // The database has not run the projects migration. Worth its own sentence:
+  // 'relation "projects" does not exist' is a true thing to say and a useless
+  // one, and this is the error anybody sees on the very first folder they try
+  // to make after the code ships ahead of the migration.
+  if (isMissingSchema(error)) {
+    return 'Folders need one more database migration (20260920030000_projects.sql) before they work.'
   }
   return fallback
 }
@@ -61,7 +73,15 @@ export function useProjects({ includeArchived = false } = {}) {
       if (!includeArchived) q = q.eq('status', 'active')
 
       const { data, error } = await q
-      if (error) throw error
+      if (error) {
+        // A database that has not run 20260920030000 is not a fault to throw
+        // on — it is a state the UI has to be able to describe. Thrown, the
+        // Tasks page just shows an empty folder row reading "None yet", which
+        // is indistinguishable from having made no folders and sends somebody
+        // round in circles making one that cannot save.
+        if (isMissingSchema(error)) return MISSING
+        throw error
+      }
       return data ?? []
     },
     enabled: !!user,
@@ -183,6 +203,8 @@ export function useProjects({ includeArchived = false } = {}) {
     projects:    list.data ?? EMPTY,
     isLoading:   list.isLoading,
     isError:     list.isError,
+    /** True when the projects migration has not been applied to this database. */
+    needsMigration: list.data === MISSING,
     progressById,
     createProject:  createProject.mutate,
     updateProject:  updateProject.mutate,

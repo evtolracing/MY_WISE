@@ -14,7 +14,7 @@ import {
 import {
   PlayArrowRounded, PauseCircleOutlineRounded, CheckCircleOutlineRounded,
   ReplayRounded, DeleteRounded, CloseRounded, SelectAllRounded,
-  FolderRounded, FolderOffRounded,
+  FolderRounded, FolderOffRounded, CreateNewFolderRounded,
 } from '@mui/icons-material'
 import { motion, AnimatePresence } from 'framer-motion'
 import { tokens } from '@/theme'
@@ -52,31 +52,49 @@ function Action({ icon: Icon, label, color, onClick, disabled }) {
  * Filing the selection into a folder.
  *
  * A menu rather than a row of folder buttons: somebody with fifteen folders
- * would otherwise get a bar wider than the screen. Hidden entirely when there
- * are no folders yet, since an empty menu is a dead control.
+ * would otherwise get a bar wider than the screen.
+ *
+ * ALWAYS SHOWN, including — especially — when there are no folders yet. It
+ * used to hide itself in that case, on the theory that an empty menu is a
+ * dead control. That was backwards: the first thing anybody does with folders
+ * is tick a handful of tasks they already have and look for somewhere to put
+ * them, and hiding the button is what makes the feature look absent. So the
+ * menu leads with "New folder…", which makes one and files the selection into
+ * it in a single step.
  */
-function MoveToFolder({ projects, onMove, busy }) {
+function MoveToFolder({ projects, onMove, onCreate, busy, anyFiled }) {
   const [anchor, setAnchor] = useState(null)
-  if (!projects?.length) return null
 
-  const choose = (id) => { setAnchor(null); onMove(id) }
+  const close = () => setAnchor(null)
+  const choose = (id) => { close(); onMove(id) }
 
   return (
     <>
       <Action
         icon={FolderRounded}
         label="Move to…"
+        color={tokens.gold?.[400]}
         onClick={(e) => setAnchor(e.currentTarget)}
         disabled={busy}
       />
       <Menu
         anchorEl={anchor}
         open={!!anchor}
-        onClose={() => setAnchor(null)}
+        onClose={close}
         anchorOrigin={{ vertical: 'top', horizontal: 'center' }}
         transformOrigin={{ vertical: 'bottom', horizontal: 'center' }}
-        slotProps={{ paper: { sx: { maxHeight: 320, minWidth: 210 } } }}
+        slotProps={{ paper: { sx: { maxHeight: 360, minWidth: 230 } } }}
       >
+        {projects.length === 0 && (
+          <Typography sx={{
+            px: 2, pt: 1, pb: 0.5, maxWidth: 240,
+            fontSize: '0.74rem', color: tokens.text.muted,
+          }}>
+            No folders yet. A folder holds one finite piece of work — a trip,
+            a remodel, a launch.
+          </Typography>
+        )}
+
         {projects.map((p) => (
           <MenuItem key={p.id} onClick={() => choose(p.id)} dense>
             <ListItemIcon sx={{ minWidth: 30, fontSize: '1rem' }}>{p.icon ?? '📁'}</ListItemIcon>
@@ -87,18 +105,34 @@ function MoveToFolder({ projects, onMove, busy }) {
             <Box sx={{ width: 8, height: 8, borderRadius: '50%', bgcolor: p.color, ml: 1, flexShrink: 0 }} />
           </MenuItem>
         ))}
-        <Divider />
-        {/* Taking a task OUT of a folder has to be reachable, or the only way
-            back is to open each one and clear it by hand. */}
-        <MenuItem onClick={() => choose(null)} dense>
+
+        {projects.length > 0 && <Divider />}
+
+        <MenuItem onClick={() => { close(); onCreate() }} dense>
           <ListItemIcon sx={{ minWidth: 30 }}>
-            <FolderOffRounded sx={{ fontSize: 17, color: tokens.text.muted }} />
+            <CreateNewFolderRounded sx={{ fontSize: 18, color: tokens.gold?.[400] }} />
           </ListItemIcon>
           <ListItemText
-            primary="Remove from folder"
-            primaryTypographyProps={{ fontSize: '0.85rem', color: tokens.text.muted }}
+            primary="New folder…"
+            primaryTypographyProps={{ fontSize: '0.85rem', color: tokens.gold?.[400], fontWeight: 600 }}
           />
         </MenuItem>
+
+        {/* Taking a task OUT of a folder has to be reachable, or the only way
+            back is to open each one and clear it by hand. Offered only when
+            something in the selection is actually in a folder — otherwise it
+            is an action that provably does nothing. */}
+        {anyFiled && (
+          <MenuItem onClick={() => choose(null)} dense>
+            <ListItemIcon sx={{ minWidth: 30 }}>
+              <FolderOffRounded sx={{ fontSize: 17, color: tokens.text.muted }} />
+            </ListItemIcon>
+            <ListItemText
+              primary="Remove from folder"
+              primaryTypographyProps={{ fontSize: '0.85rem', color: tokens.text.muted }}
+            />
+          </MenuItem>
+        )}
       </Menu>
     </>
   )
@@ -114,6 +148,7 @@ export default function BulkActionBar({
   onComplete,
   onReopen,
   onMoveToFolder,
+  onCreateFolderForSelection,
   onDelete,
   onSelectAll,
   onClear,
@@ -144,16 +179,37 @@ export default function BulkActionBar({
             // one expression is correct on both without a media query — which
             // an inline style could not express anyway.
             bottom: 'calc(24px + var(--bottom-nav, 0px))',
-            left: '50%',
-            transform: 'translateX(-50%)',
+
+            // Centred by insets, NOT by translateX(-50%).
+            //
+            // This bar used to be `left: 50%; transform: translateX(-50%)`,
+            // and every action on it was off the right-hand edge of the
+            // screen. framer-motion animates `y` by WRITING the element's
+            // transform — so `translateY(...)` replaced the centring
+            // `translateX(-50%)` the moment the entrance animation ran, and
+            // the bar's left edge sat at exactly 50% of the viewport with
+            // Start, Pause, Complete, Move to… and Delete all beyond the
+            // right edge. Measured on a 1280px window: content 2751px wide,
+            // first button at x=1856.
+            //
+            // Nothing pointed at it. There is no error, the bar looks present
+            // and correct, and the only clue is that the buttons you were
+            // told about are not there.
+            left: 16,
+            right: 16,
             zIndex: 1200,
-            maxWidth: 'calc(100vw - 32px)',
+            display: 'flex',
+            justifyContent: 'center',
+            // The bar itself must not swallow clicks on the list either side
+            // of it now that it spans the window.
+            pointerEvents: 'none',
           }}
         >
           <Box
             sx={{
               display: 'flex',
               alignItems: 'center',
+              justifyContent: 'center',
               gap: 0.5,
               px: 1.5,
               py: 1,
@@ -162,7 +218,14 @@ export default function BulkActionBar({
               border: `1px solid ${tokens.border.default}`,
               boxShadow: tokens.meta.shadow(6),
               backdropFilter: 'blur(12px)',
-              overflowX: 'auto',
+              pointerEvents: 'auto',
+              maxWidth: '100%',
+              // Wraps rather than scrolls. A horizontally scrolling bar with
+              // no scrollbar and no edge fade is a bar whose later actions
+              // nobody knows exist — which is how Delete ended up beside
+              // Complete with three invisible buttons between them.
+              flexWrap: 'wrap',
+              rowGap: 0.5,
             }}
           >
             <Typography
@@ -187,7 +250,23 @@ export default function BulkActionBar({
               />
             )}
 
-            <Box sx={{ width: 1, height: 22, bgcolor: tokens.border.default, mx: 0.5, flexShrink: 0 }} />
+            {/* '1px', not 1. In MUI's sx, a `width` of 1 means 100% — these
+                dividers were each a full-width bar, which is what pushed
+                every action on this bar off the side of the screen. */}
+            <Box sx={{ width: '1px', height: 22, bgcolor: tokens.border.default, mx: 0.5, flexShrink: 0 }} />
+
+            {/* First, not last. Filing is the reason most people tick
+                several rows at once; Start and Pause are things you do to one
+                task at a time far more often. */}
+            {onMoveToFolder && (
+              <MoveToFolder
+                projects={projects}
+                onMove={onMoveToFolder}
+                onCreate={onCreateFolderForSelection}
+                anyFiled={selectedTasks.some((t) => t.project_id)}
+                busy={busy}
+              />
+            )}
 
             {actions.start && (
               <Action icon={PlayArrowRounded} label="Start"
@@ -206,11 +285,7 @@ export default function BulkActionBar({
                 onClick={onReopen} disabled={busy} />
             )}
 
-            {onMoveToFolder && (
-              <MoveToFolder projects={projects} onMove={onMoveToFolder} busy={busy} />
-            )}
-
-            <Box sx={{ width: 1, height: 22, bgcolor: tokens.border.default, mx: 0.5, flexShrink: 0 }} />
+            <Box sx={{ width: '1px', height: 22, bgcolor: tokens.border.default, mx: 0.5, flexShrink: 0 }} />
 
             <Action icon={DeleteRounded} label="Delete"
               color={C.danger} onClick={onDelete} disabled={busy} />

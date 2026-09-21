@@ -95,6 +95,50 @@ describe('touch has no hover', () => {
   })
 })
 
+describe('a hairline divider is 1px, not 100%', () => {
+  // `width: 1` in MUI's sx is ONE HUNDRED PERCENT, not one pixel — sx treats
+  // values between 0 and 1 for width as fractions. Written beside a small
+  // pixel height it is always a vertical divider that meant 1px, and the
+  // result is an invisible full-width block shoving its siblings sideways.
+  //
+  // This shipped. Three of them in the task selection bar made its contents
+  // 2751px wide inside a 933px window, which put Start, Pause, Complete,
+  // Move to… and Delete off the right-hand edge of the screen at every
+  // window size. Nothing errored; the bar simply looked like it had two
+  // buttons on it.
+  it('has no sx setting width: 1 beside a small height', () => {
+    const offenders = []
+    for (const f of FILES) {
+      const code = stripped(f)
+      for (const m of code.matchAll(/width:\s*1\s*,([^}]{0,80}?)height:\s*(\d+)/g)) {
+        if (Number(m[2]) <= 48) offenders.push(`${f}: width: 1 with height: ${m[2]}`)
+      }
+      // And the other order.
+      for (const m of code.matchAll(/height:\s*(\d+)\s*,([^}]{0,80}?)width:\s*1\s*[,}]/g)) {
+        if (Number(m[1]) <= 48) offenders.push(`${f}: width: 1 with height: ${m[1]}`)
+      }
+    }
+    expect(offenders, "these mean '1px'").toEqual([])
+  })
+})
+
+describe('nothing is centred with a transform that framer-motion will overwrite', () => {
+  // A `motion.div` that animates `x` or `y` WRITES the element's transform.
+  // An inline `transform: translateX(-50%)` used for centring is gone the
+  // moment the entrance animation runs, and the element's left edge lands at
+  // whatever `left` says — 50% of the viewport, in the case that shipped.
+  //
+  // The selection bar was centred exactly this way and every action on it was
+  // off-screen. Centre with insets and `margin: auto` instead.
+  it('the selection bar is not', () => {
+    const code = stripped('components/tasks/BulkActionBar.jsx')
+    const animatesY = /animate=\{\{[^}]*\by\b/.test(code)
+    const centresWithTransform = /transform:\s*'translateX\(-50%\)'/.test(code)
+    expect(animatesY && centresWithTransform,
+      'the entrance animation overwrites the centring transform').toBe(false)
+  })
+})
+
 describe('tooltips are measured against a real box', () => {
   // floating-ui positions the bubble from the reference element's
   // getBoundingClientRect(). `display: contents` generates no box, so that

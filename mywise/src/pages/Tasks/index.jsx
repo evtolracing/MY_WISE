@@ -11,7 +11,7 @@ import {
   RadioButtonUncheckedRounded,
   PauseCircleOutlineRounded, PlayArrowRounded,
   ScheduleRounded, UnfoldLessRounded, UnfoldMoreRounded,
-  ExpandMoreRounded,
+  ExpandMoreRounded, DragIndicatorRounded,
 } from '@mui/icons-material'
 import { format, isPast, isToday } from 'date-fns'
 import { tokens } from '@/theme'
@@ -33,10 +33,19 @@ import {
 import { useTasks } from '@/hooks/useTasks'
 import { useProjects } from '@/hooks/useProjects'
 import { useLifeAreas } from '@/hooks/useLifeAreas'
+import {
+  DndContext, DragOverlay, PointerSensor, KeyboardSensor,
+  useSensor, useSensors, useDraggable, useDroppable, pointerWithin,
+} from '@dnd-kit/core'
 import FolderBar from '@/components/projects/FolderBar'
 import ProjectForm from '@/components/projects/ProjectForm'
 import ArchivedFolders from '@/components/projects/ArchivedFolders'
-import { groupTasks, filterByTag, tagsInUse, dueBucket, GROUP_MODES } from '@/lib/grouping'
+import SectionManager from '@/components/projects/SectionManager'
+import { useSections } from '@/hooks/useSections'
+import {
+  groupTasks, filterByTag, tagsInUse, dueBucket,
+  splitGroups, visibleIds, splitBySection, GROUP_MODES,
+} from '@/lib/grouping'
 import KanbanBoard from '@/components/tasks/KanbanBoard'
 import TaskForm from '@/components/tasks/TaskForm'
 import TaskDetail from '@/components/tasks/TaskDetail'
@@ -55,6 +64,10 @@ import { useStaggerAnimation } from '@/lib/entrance'
 import DocumentUploadButton from '@/components/documents/DocumentUploadButton'
 import { palette } from '@/lib/palette'
 import { useOpenOnArrival } from '@/hooks/useOpenOnArrival'
+
+// Never mutated; shared so a memo does not get a new object each render.
+const EMPTY_SET = new Set()
+const EMPTY_LIST = []
 
 const PRIORITY_COLORS = palette(() => ({
   urgent: tokens.status.error,
@@ -300,6 +313,142 @@ function TaskRow({ task, folder, onSelect, onToggle, onDelay, onMoveToProgress, 
   )
 }
 
+/**
+ * A task row you can pick up and drop on a folder.
+ *
+ * The drag lives out here rather than inside TaskRow so the row itself stays
+ * a presentational component that the kanban view and anything else can keep
+ * rendering without a DndContext above it.
+ *
+ * `distance: 8` on the sensor is what keeps every existing click working —
+ * the checkbox, the complete toggle, the ▶ and ⏸ buttons and the row itself
+ * all still fire, because a press that does not travel eight pixels is never
+ * a drag.
+ */
+function DraggableTaskRow({ task, disabled, ...rest }) {
+  const { attributes, listeners, setNodeRef, isDragging } = useDraggable({
+    id: task.id,
+    disabled,
+    data: { task },
+  })
+
+  return (
+    <Box
+      ref={setNodeRef}
+      {...listeners}
+      {...attributes}
+      // The row is a listitem, not a button. dnd-kit's attributes set
+      // role="button", which would announce every task as a button and
+      // swallow the real controls inside it.
+      role={undefined}
+      tabIndex={disabled ? undefined : 0}
+      sx={{
+        // The original stays put and fades while the overlay follows the
+        // cursor; a row that vanishes makes the list jump under your hand.
+        opacity: isDragging ? 0.35 : 1,
+        outline: 'none',
+        '&:focus-visible': { boxShadow: `inset 0 0 0 2px ${alpha(tokens.gold[400], 0.6)}` },
+        // Vertical scrolling still belongs to the browser on a touchscreen.
+        // Dragging to a folder is a mouse gesture; on a phone the checkbox
+        // and `Move to…` are the path, which is why that menu is always there.
+        touchAction: 'pan-y',
+        cursor: disabled ? 'default' : 'grab',
+      }}
+    >
+      <TaskRow task={task} {...rest} />
+    </Box>
+  )
+}
+
+/**
+ * A named part of a folder, and a place to drop a task into it.
+ *
+ * `useDroppable` unconditionally: dnd-kit only ever reports a target as
+ * `over` while something is actually being dragged, so there is no state to
+ * thread through for "is a drag happening".
+ */
+function SectionHeading({ id, name, count, accent, indent = 3 }) {
+  const { setNodeRef, isOver } = useDroppable({
+    id: `section:${id ?? 'none'}`,
+    data: { sectionId: id ?? null },
+  })
+  const colour = accent || tokens.gold[400]
+
+  return (
+    <Box
+      ref={setNodeRef}
+      sx={{
+        display: 'flex', alignItems: 'center', gap: 1,
+        px: 2.5, pl: indent, py: 0.75,
+        borderBottom: `1px solid ${tokens.border.subtle}`,
+        background: isOver ? alpha(colour, 0.14) : 'transparent',
+        boxShadow: isOver ? `inset 3px 0 0 ${colour}` : `inset 2px 0 0 ${alpha(colour, 0.35)}`,
+        transition: 'background 0.12s, box-shadow 0.12s',
+      }}
+    >
+      <Typography sx={{
+        fontSize: '0.74rem', fontWeight: 600, letterSpacing: '0.03em',
+        color: isOver ? colour : tokens.text.secondary,
+      }}>
+        {name}
+      </Typography>
+      <Typography sx={{
+        fontSize: '0.7rem', color: tokens.text.muted,
+        fontVariantNumeric: 'tabular-nums',
+      }}>
+        {count}
+      </Typography>
+    </Box>
+  )
+}
+
+/**
+ * The rolled-up band of finished work at the foot of a section.
+ *
+ * Shut by default — the whole point is that ticking something gets it out of
+ * the way. Hidden entirely when there is nothing in it, because a "Completed
+ * 0" on every folder is a row of noughts you learn to skip past.
+ */
+function CompletedBand({ count, open, indented, accent, onToggle }) {
+  if (count === 0) return null
+  return (
+    <Box
+      component="button"
+      type="button"
+      onClick={onToggle}
+      aria-expanded={open}
+      sx={{
+        display: 'flex', alignItems: 'center', gap: 1,
+        width: '100%', textAlign: 'left',
+        background: 'none', border: 0,
+        borderTop: `1px solid ${tokens.border.subtle}`,
+        font: 'inherit', cursor: 'pointer',
+        px: 2.5, py: 1,
+        pl: indented ? 4.5 : 2.5,
+        color: tokens.text.muted,
+        '&:hover': { background: alpha(tokens.status.success, 0.05) },
+      }}
+    >
+      <CheckCircleOutlineRounded sx={{ fontSize: 15, color: tokens.status.success, flexShrink: 0 }} />
+      <Typography sx={{
+        fontSize: '0.76rem', fontWeight: 600, letterSpacing: '0.04em',
+        textTransform: 'uppercase', color: accent ?? tokens.text.muted,
+      }}>
+        Completed
+      </Typography>
+      <Typography sx={{ fontSize: '0.72rem', color: tokens.text.muted, fontVariantNumeric: 'tabular-nums' }}>
+        {count}
+      </Typography>
+      <Box sx={{ flex: 1 }} />
+      <ExpandMoreRounded sx={{
+        fontSize: 17, color: tokens.text.muted,
+        transform: open ? 'none' : 'rotate(-90deg)',
+        transition: 'transform 0.18s ease',
+      }} />
+    </Box>
+  )
+}
+
 // ─── Loading skeleton ─────────────────────────────────────────────────────────
 function TaskSkeleton() {
   return (
@@ -326,6 +475,10 @@ export default function TasksPage() {
   // 'detail' | 'create' | 'edit' | 'folder-create' | 'folder-edit' | 'folder-archive'
   const [drawerMode, setDrawerMode]   = useState('detail')
   const [editingFolder, setEditingFolder] = useState(null)
+  // Task ids captured when "New folder…" is chosen from the selection bar.
+  // They are filed into the folder the moment it exists, so making a folder
+  // for work you already have is one step rather than three.
+  const [awaitingFolder, setAwaitingFolder] = useState(null)
   const [collapsed, setCollapsed]     = useState(() => new Set())
   // Task queued for deletion, awaiting confirmation. Deleting is a hard
   // DELETE that cascades to subtasks and notes, with no undo anywhere.
@@ -341,8 +494,14 @@ export default function TasksPage() {
   const {
     projects, progressById, isLoading: foldersLoading,
     createProjectAsync, updateProjectAsync, archiveProject, deleteProject, isSaving,
+    needsMigration,
   } = useProjects()
   const { projects: allProjects } = useProjects({ includeArchived: true })
+  const {
+    byProject: sectionsByProject, byId: sectionsById,
+    needsMigration: _sectionsMissing,
+    createSection, updateSection, reorderSection, deleteSection,
+  } = useSections()
   const { lifeAreas } = useLifeAreas()
 
   // Resolution uses EVERY folder, archived included. A task filed in a
@@ -412,6 +571,57 @@ export default function TasksPage() {
     [tasks, groupBy, groupProjects, lifeAreas],
   )
 
+  // ── Finished work goes to the bottom of its own section ─────────────────
+  // Every section of the list ends with a rolled-up "Completed" band. The
+  // task has not moved anywhere — it is still in its folder, still carries
+  // its chip, and unticking it puts it straight back among the open ones,
+  // because which half it lands in is read off `status` rather than stored.
+  //
+  // Not when the person has filtered to Done: a Completed band holding the
+  // entire page with nothing above it is one more click for nothing.
+  const sections = useMemo(
+    () => splitGroups(groups, filters.status !== 'done'),
+    [groups, filters.status],
+  )
+
+  // Expanded, not collapsed: the default is rolled up, so the set starts
+  // empty and nothing has to be seeded when a new folder appears.
+  const [doneOpen, setDoneOpen] = useState(() => new Set())
+
+  /**
+   * A folder's open tasks, broken into its named sections.
+   *
+   * Only when the section on screen IS a folder — grouping by priority and
+   * then subdividing by a folder's sections would put "Demolition" under
+   * "Urgent", which describes nothing. Null when the folder has no sections,
+   * which is most of them, and the list renders plainly.
+   */
+  const partsOf = useCallback((section) => {
+    if (!section) return null
+
+    // Ungrouped, but filtered to one folder: the whole list IS that folder,
+    // so it splits by that folder's sections. This is the commonest way to
+    // be inside a folder — you click its chip — and leaving it out would
+    // mean sections only appeared when you also happened to be grouping.
+    if (groupBy === 'none') {
+      return urlProject ? splitBySection(section.open, sectionsByProject.get(urlProject)) : null
+    }
+
+    // Grouped by folder: each group is a folder, so each splits by its own.
+    if (groupBy !== 'project') return null
+    if (!section.key || section.key === '__none') return null
+    return splitBySection(section.open, sectionsByProject.get(section.key))
+  }, [groupBy, urlProject, sectionsByProject])
+
+  const toggleDone = useCallback((key) => {
+    setDoneOpen((prev) => {
+      const next = new Set(prev)
+      if (next.has(key)) next.delete(key)
+      else next.add(key)
+      return next
+    })
+  }, [])
+
   // ── 4. Collapsed sections belong to one grouping ────────────────────────
   // Carried across a change of grouping they are nonsense: five folders
   // collapsed, switch to Priority, and `collapsed.size >= groups.length` says
@@ -457,7 +667,18 @@ export default function TasksPage() {
   }, [setSelectedTask, setDrawerOpen])
 
   // ── Selection ───────────────────────────────────────────────────────────
-  const orderedIds = useMemo(() => tasks.map((t) => t.id), [tasks])
+  // What is actually on screen, in the order it appears: sections in order,
+  // open rows then the completed ones, nothing from a section that is rolled
+  // up. Shift-click measures a range against this, so a list that says
+  // anything else selects rows the person never dragged over.
+  const orderedIds = useMemo(
+    () => visibleIds(sections, {
+      collapsedSections: groupBy === 'none' ? EMPTY_SET : collapsed,
+      expandedDone: doneOpen,
+      partsOf,
+    }),
+    [sections, collapsed, doneOpen, groupBy, partsOf],
+  )
 
   // Filters and search change what is on screen. Anything selected but now
   // hidden must be dropped — bulk-deleting rows the user cannot see is the
@@ -534,8 +755,9 @@ export default function TasksPage() {
   }
 
   // ── Folders ─────────────────────────────────────────────────────────────
-  const openFolderCreate = useCallback(() => {
+  const openFolderCreate = useCallback((forTaskIds = null) => {
     setEditingFolder(null)
+    setAwaitingFolder(forTaskIds)
     setDrawerMode('folder-create')
     setDrawerOpen(true)
   }, [setDrawerOpen])
@@ -556,11 +778,26 @@ export default function TasksPage() {
   // avoid closing.
   const saveFolder = async (data) => {
     try {
-      if (editingFolder) await updateProjectAsync({ id: editingFolder.id, ...data })
-      else await createProjectAsync(data)
+      if (editingFolder) {
+        await updateProjectAsync({ id: editingFolder.id, ...data })
+      } else {
+        const made = await createProjectAsync(data)
+        // Made for a selection: file it now. Awaited above, so this only runs
+        // once the folder genuinely exists and has an id.
+        if (awaitingFolder?.length && made?.id) {
+          bulkUpdate({
+            ids: awaitingFolder,
+            updates: { project_id: made.id },
+            successMessage: `${countLabel(awaitingFolder.length)} moved to ${made.name}`,
+          })
+          clearSelected()
+        }
+      }
+      setAwaitingFolder(null)
       setDrawerOpen(false)
     } catch {
-      // Reported by the mutation. Leaving the form up is the whole point.
+      // Reported by the mutation. Leaving the form up — with everything still
+      // typed into it — is the whole point.
     }
   }
 
@@ -578,6 +815,96 @@ export default function TasksPage() {
   // stripped — the same handoff the ⌘K box uses for ?new=1. Declared after
   // openFolderCreate because the hook reads it during that first render.
   useOpenOnArrival('new-folder', openFolderCreate)
+
+  // ── Dragging a task onto a folder ───────────────────────────────────────
+  const [dragTask, setDragTask] = useState(null)
+
+  // A press has to travel 8px before it becomes a drag, which is what leaves
+  // every click on a row — the checkbox, the tick, ▶, ⏸, the ⋮ menu — working
+  // exactly as it did.
+  const sensors = useSensors(
+    useSensor(PointerSensor, { activationConstraint: { distance: 8 } }),
+    useSensor(KeyboardSensor),
+  )
+
+  // Dragging a row that is part of the selection moves the whole selection;
+  // dragging one that is not moves just that row and leaves the selection
+  // alone. Anything else surprises somebody: picking up an unticked row and
+  // having six ticked ones come with it is not what the gesture said.
+  const draggedIds = useMemo(() => {
+    if (!dragTask) return []
+    return selected.has(dragTask.id) ? [...selected] : [dragTask.id]
+  }, [dragTask, selected])
+
+  // With nothing to drop onto, dragging is a gesture with no destination —
+  // so the rows are not draggable at all rather than picking up and going
+  // nowhere. A folder counts, and so does a section heading.
+  const noFolders = projects.length === 0
+
+  const draggedFiled = useMemo(
+    () => tasks.some((t) => draggedIds.includes(t.id) && t.project_id),
+    [tasks, draggedIds],
+  )
+
+  const moveToFolder = useCallback((ids, projectId) => {
+    // Rows already in the target are skipped, so dropping six tasks on the
+    // folder five of them are already in reports "1 task moved", not six.
+    const needed = tasks
+      .filter((t) => ids.includes(t.id) && (t.project_id ?? null) !== projectId)
+      .map((t) => t.id)
+    if (needed.length === 0) return
+
+    const name = projects.find((p) => p.id === projectId)?.name
+    bulkUpdate({
+      ids: needed,
+      updates: { project_id: projectId },
+      successMessage: projectId
+        ? `${countLabel(needed.length)} moved to ${name}`
+        : `${countLabel(needed.length)} taken out of their folder`,
+    })
+  }, [tasks, projects, bulkUpdate])
+
+  const moveToSection = useCallback((ids, sectionId) => {
+    // A task can only take a section of the folder it is already in, and the
+    // database refuses anything else outright. Rows in a different folder are
+    // therefore skipped rather than sent and rejected — one bad row would
+    // fail the whole bulk update and move none of them.
+    const section = sectionId ? sectionsById.get(sectionId) : null
+    const needed = tasks
+      .filter((t) => ids.includes(t.id)
+        && (t.section_id ?? null) !== sectionId
+        && (!section || t.project_id === section.project_id))
+      .map((t) => t.id)
+    if (needed.length === 0) return
+
+    bulkUpdate({
+      ids: needed,
+      updates: { section_id: sectionId },
+      successMessage: section
+        ? `${countLabel(needed.length)} moved to ${section.name}`
+        : `${countLabel(needed.length)} taken out of their section`,
+    })
+  }, [tasks, sectionsById, bulkUpdate])
+
+  const handleDragEnd = useCallback(({ over }) => {
+    const dropped = dragTask
+    const ids = draggedIds
+    setDragTask(null)
+    if (!over || !dropped) return
+
+    const target = over.data?.current
+    if (!target) return
+
+    // Two kinds of target, told apart by which key they carry. `null` is a
+    // real instruction in both cases — "out of any folder", "out of any
+    // section" — so the test is for the key's PRESENCE, never its value.
+    if ('sectionId' in target) moveToSection(ids, target.sectionId)
+    else if ('projectId' in target) moveToFolder(ids, target.projectId)
+    else return
+
+    // The selection came along for the ride; it has done its job.
+    if (selected.size > 0 && selected.has(dropped.id)) clearSelected()
+  }, [dragTask, draggedIds, moveToFolder, moveToSection, selected, clearSelected])
 
   const toggleSection = useCallback((key) => {
     setCollapsed((prev) => {
@@ -598,6 +925,50 @@ export default function TasksPage() {
     setPendingDelete(null)
   }
 
+  // One row renderer for every path — grouped, ungrouped, virtualised and
+  // the Completed bands. Four copies of this prop list is how one of them
+  // ends up missing `folder` or `onSelectChange` and only misbehaves past
+  // sixty tasks.
+  const renderRow = useCallback((task) => (
+    <DraggableTaskRow
+      key={task.id}
+      task={task}
+      disabled={noFolders}
+      folder={projectsById.get(task.project_id)}
+      onSelect={openDetail}
+      onToggle={toggleTask}
+      onEdit={openEdit}
+      onDelete={requestDelete}
+      selected={selected.has(task.id)}
+      selectionActive={selected.size > 0}
+      onSelectChange={handleSelectChange}
+      onDelay={delayTask}
+      onMoveToProgress={(id) => moveTask({ id, status: 'in_progress' })}
+    />
+  ), [noFolders, projectsById, openDetail, toggleTask, openEdit, requestDelete,
+      selected, handleSelectChange, delayTask, moveTask])
+
+  // How much is in each section, for the manager's counts and its delete
+  // confirmation. Derived from the loaded task list rather than a second
+  // query: the manager is only ever open on the folder you are looking at,
+  // and an approximate number in a confirmation is worse than none — so the
+  // wording there says "its N tasks" only about what it can actually see.
+  const sectionCounts = useMemo(() => {
+    const map = new Map()
+    for (const t of tasks) {
+      if (!t.section_id) continue
+      const row = map.get(t.section_id) ?? { total: 0, open: 0 }
+      row.total += 1
+      if (t.status !== 'done') row.open += 1
+      map.set(t.section_id, row)
+    }
+    return map
+  }, [tasks])
+
+  // The ungrouped list is one section, so it splits the same way.
+  const openTasks = sections[0]?.open ?? EMPTY_LIST
+  const doneTasks = sections[0]?.done ?? EMPTY_LIST
+
   const isDesktop = typeof window !== 'undefined' && window.innerWidth > 768
 
   // How much is inside the folder queued for deletion, for the dialog's
@@ -608,6 +979,17 @@ export default function TasksPage() {
     : 0
 
   return (
+    <DndContext
+      sensors={sensors}
+      // pointerWithin, not the default: the folder chips are small and sit
+      // well above the list, and rectangle-intersection picks whichever
+      // target overlaps the dragged ROW most — which for a full-width task
+      // row is never the chip you are pointing at.
+      collisionDetection={pointerWithin}
+      onDragStart={({ active }) => setDragTask(active.data?.current?.task ?? null)}
+      onDragCancel={() => setDragTask(null)}
+      onDragEnd={handleDragEnd}
+    >
     <Box ref={containerRef} sx={{ p: 3, maxWidth: 1200, mx: 'auto' }}>
 
       {/* Header */}
@@ -662,9 +1044,20 @@ export default function TasksPage() {
         progressById={progressById}
         activeId={filters.project}
         loading={foldersLoading}
+        needsMigration={needsMigration}
+        dragging={!!dragTask}
+        draggingFiled={draggedFiled}
         hasArchived={archived.length > 0}
         onSelect={setFolder}
-        onCreate={openFolderCreate}
+        // Wrapped: this is an IconButton, so an unwrapped reference would
+        // hand the click event in as the list of tasks to file.
+        onCreate={() => openFolderCreate()}
+        sectionCount={(sectionsByProject.get(filters.project) ?? EMPTY_LIST).length}
+        onSections={(folder) => {
+          setEditingFolder(folder)
+          setDrawerMode('folder-sections')
+          setDrawerOpen(true)
+        }}
         onEdit={openFolderEdit}
         onShowArchived={() => { setDrawerMode('folder-archive'); setDrawerOpen(true) }}
       />
@@ -739,8 +1132,11 @@ export default function TasksPage() {
           )
         })}
 
+        {/* '1px'. `width: 1` in sx means 100%, not one pixel — which is how
+            three dividers once pushed every button on the selection bar off
+            the side of the screen. */}
         {tags.length > 0 && lifeAreas.length > 0 && (
-          <Box sx={{ width: 1, height: 16, bgcolor: tokens.border.default, mx: 0.5 }} />
+          <Box sx={{ width: '1px', height: 16, bgcolor: tokens.border.default, mx: 0.5 }} />
         )}
 
         {tags.map(({ tag, count }) => {
@@ -835,14 +1231,15 @@ export default function TasksPage() {
             // Grouped. Not virtualised: VirtualList measures one scrolling
             // viewport and there are now several, each its own height. The
             // ungrouped path below still handles the long lists.
-            groups.map((group) => {
-              const shut = collapsed.has(group.key)
+            sections.map((section) => {
+              const shut = collapsed.has(section.key)
+              const showDone = doneOpen.has(section.key)
               return (
-                <Box key={group.key}>
+                <Box key={section.key}>
                   <Box
                     component="button"
                     type="button"
-                    onClick={() => toggleSection(group.key)}
+                    onClick={() => toggleSection(section.key)}
                     aria-expanded={!shut}
                     sx={{
                       display: 'flex', alignItems: 'center', gap: 1,
@@ -856,22 +1253,26 @@ export default function TasksPage() {
                       // behaviour that does not happen.
                     }}
                   >
-                    {group.icon && <Box component="span" sx={{ fontSize: '0.9rem' }}>{group.icon}</Box>}
-                    {group.color && !group.icon && (
-                      <Box sx={{ width: 7, height: 7, borderRadius: '50%', bgcolor: group.color }} />
+                    {section.icon && <Box component="span" sx={{ fontSize: '0.9rem' }}>{section.icon}</Box>}
+                    {section.color && !section.icon && (
+                      <Box sx={{ width: 7, height: 7, borderRadius: '50%', bgcolor: section.color }} />
                     )}
                     <Typography sx={{
                       fontSize: '0.78rem', fontWeight: 700, letterSpacing: '0.05em',
                       textTransform: 'uppercase',
-                      color: group.color || tokens.text.secondary,
+                      color: section.color || tokens.text.secondary,
                     }}>
-                      {group.label}
+                      {section.label}
                     </Typography>
+                    {/* What is still OPEN. The finished ones have their own
+                        count on their own band, and adding them here would
+                        make a folder of forty done tasks read as forty
+                        things to do. */}
                     <Typography sx={{
                       fontSize: '0.72rem', color: tokens.text.muted,
                       fontVariantNumeric: 'tabular-nums',
                     }}>
-                      {group.tasks.length}
+                      {section.open.length}
                     </Typography>
                     <Box sx={{ flex: 1 }} />
                     {/* The same disclosure chevron the Handbook's chapters
@@ -882,40 +1283,81 @@ export default function TasksPage() {
                       transition: 'transform 0.18s ease',
                     }} />
                   </Box>
-                  {!shut && group.tasks.map((task) => (
-                    <TaskRow key={task.id} task={task} folder={projectsById.get(task.project_id)}
-                      onSelect={openDetail} onToggle={toggleTask}
-                      onEdit={openEdit} onDelete={requestDelete}
-                      selected={selected.has(task.id)}
-                      selectionActive={selected.size > 0}
-                      onSelectChange={handleSelectChange}
-                      onDelay={delayTask} onMoveToProgress={(id) => moveTask({ id, status: 'in_progress' })} />
-                  ))}
+
+                  {!shut && (() => {
+                    const parts = partsOf(section)
+                    // No sections on this folder: one plain list, which is
+                    // the right shape for most folders and stays that way
+                    // until somebody names a part.
+                    if (!parts) return section.open.map(renderRow)
+                    return parts.map((part) => (
+                      <Box key={part.key}>
+                        <SectionHeading
+                          id={part.sectionId}
+                          name={part.name}
+                          count={part.tasks.length}
+                          accent={section.color}
+                        />
+                        {part.tasks.map(renderRow)}
+                      </Box>
+                    ))
+                  })()}
+
+                  {!shut && (
+                    <CompletedBand
+                      count={section.done.length}
+                      open={showDone}
+                      indented
+                      accent={section.color}
+                      onToggle={() => toggleDone(section.key)}
+                    />
+                  )}
+                  {!shut && showDone && section.done.map(renderRow)}
                 </Box>
               )
             })
-          ) : tasks.length > 60 ? (
-            <VirtualList items={tasks} height={600}>
-              {(task) => <TaskRow key={task.id} task={task} folder={projectsById.get(task.project_id)}
-                onSelect={openDetail} onToggle={toggleTask}
-                onEdit={openEdit} onDelete={requestDelete}
-                selected={selected.has(task.id)}
-                selectionActive={selected.size > 0}
-                onSelectChange={handleSelectChange}
-                onDelay={delayTask} onMoveToProgress={(id) => moveTask({ id, status: 'in_progress' })} />}
-            </VirtualList>
           ) : (
-            <AnimatedList>
-              {tasks.map((task) => (
-                <TaskRow key={task.id} task={task} folder={projectsById.get(task.project_id)}
-                  onSelect={openDetail} onToggle={toggleTask}
-                  onEdit={openEdit} onDelete={requestDelete}
-                  selected={selected.has(task.id)}
-                  selectionActive={selected.size > 0}
-                  onSelectChange={handleSelectChange}
-                  onDelay={delayTask} onMoveToProgress={(id) => moveTask({ id, status: 'in_progress' })} />
-              ))}
-            </AnimatedList>
+            // Ungrouped: one list, with the same Completed band at the foot.
+            <>
+              {(() => {
+                const parts = partsOf(sections[0])
+                if (parts) {
+                  // Inside a folder that has sections. Not virtualised: the
+                  // list is already narrowed to one folder, and a virtual
+                  // window cannot hold headings between its rows.
+                  return parts.map((part) => (
+                    <Box key={part.key}>
+                      <SectionHeading
+                        id={part.sectionId}
+                        name={part.name}
+                        count={part.tasks.length}
+                        accent={projectsById.get(urlProject)?.color}
+                        indent={2.5}
+                      />
+                      {part.tasks.map(renderRow)}
+                    </Box>
+                  ))
+                }
+                return openTasks.length > 60 ? (
+                  <VirtualList items={openTasks} height={600}>
+                    {renderRow}
+                  </VirtualList>
+                ) : (
+                  <AnimatedList>{openTasks.map(renderRow)}</AnimatedList>
+                )
+              })()}
+
+              <CompletedBand
+                count={doneTasks.length}
+                open={doneOpen.has('all')}
+                onToggle={() => toggleDone('all')}
+              />
+              {doneOpen.has('all') && (
+                doneTasks.length > 60
+                  ? <VirtualList items={doneTasks} height={600}>{renderRow}</VirtualList>
+                  : doneTasks.map(renderRow)
+              )}
+            </>
           )
         ) : isLoading ? (
           <Box sx={{ p: 2, height: 600, display: 'flex', gap: 2 }}>
@@ -949,12 +1391,15 @@ export default function TasksPage() {
       {/* Drawer — detail / create / edit */}
       <WiseDrawer
         open={drawerOpen}
-        onClose={() => setDrawerOpen(false)}
+        // Cancelling clears what was waiting, or the NEXT folder you make
+        // from anywhere would silently swallow a selection you abandoned.
+        onClose={() => { setAwaitingFolder(null); setDrawerOpen(false) }}
         title={
           drawerMode === 'create' ? 'New Task'
           : drawerMode === 'edit' ? 'Edit Task'
           : drawerMode === 'folder-create' ? 'New Folder'
           : drawerMode === 'folder-edit' ? 'Edit Folder'
+          : drawerMode === 'folder-sections' ? `Sections in ${editingFolder?.name ?? 'this folder'}`
           : drawerMode === 'folder-archive' ? 'Archived Folders'
           : selectedTask?.title
         }
@@ -992,7 +1437,7 @@ export default function TasksPage() {
             project={editingFolder}
             loading={isSaving}
             onSave={saveFolder}
-            onCancel={() => setDrawerOpen(false)}
+            onCancel={() => { setAwaitingFolder(null); setDrawerOpen(false) }}
             onArchive={(folder) => {
               setDrawerOpen(false)
               // Step out of it first, or the page stays filtered to a folder
@@ -1001,6 +1446,18 @@ export default function TasksPage() {
               archiveProject({ id: folder.id, archived: true })
             }}
             onDelete={(folder) => { setDrawerOpen(false); setPendingFolderDelete(folder) }}
+          />
+        )}
+        {drawerMode === 'folder-sections' && editingFolder && (
+          <SectionManager
+            project={editingFolder}
+            sections={sectionsByProject.get(editingFolder.id) ?? EMPTY_LIST}
+            counts={sectionCounts}
+            onCreate={createSection}
+            onSave={updateSection}
+            onMove={(section, direction) =>
+              reorderSection({ projectId: editingFolder.id, id: section.id, direction })}
+            onConfirmedDelete={deleteSection}
           />
         )}
         {drawerMode === 'folder-archive' && (
@@ -1034,6 +1491,7 @@ export default function TasksPage() {
           })
           clearSelected()
         }}
+        onCreateFolderForSelection={() => openFolderCreate([...selected])}
         onStart={() => runBulk('start')}
         onPause={() => runBulk('pause')}
         onComplete={() => runBulk('complete')}
@@ -1094,5 +1552,31 @@ export default function TasksPage() {
       />
 
     </Box>
+
+    {/* What follows the cursor. Deliberately a small card rather than a
+        ghost of the whole row: a full-width row under the pointer covers the
+        folder you are aiming at. */}
+    <DragOverlay dropAnimation={null}>
+      {dragTask && (
+        <Box sx={{
+          display: 'flex', alignItems: 'center', gap: 1,
+          px: 1.5, py: 0.9, maxWidth: 320,
+          borderRadius: '10px',
+          background: tokens.bg.raised,
+          border: `1px solid ${alpha(tokens.gold[400], 0.5)}`,
+          boxShadow: tokens.meta.shadow(8),
+          cursor: 'grabbing',
+        }}>
+          <DragIndicatorRounded sx={{ fontSize: 16, color: tokens.gold[400], flexShrink: 0 }} />
+          <Typography sx={{
+            fontSize: '0.84rem', color: tokens.text.primary,
+            overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap',
+          }}>
+            {draggedIds.length > 1 ? countLabel(draggedIds.length) : dragTask.title}
+          </Typography>
+        </Box>
+      )}
+    </DragOverlay>
+    </DndContext>
   )
 }
