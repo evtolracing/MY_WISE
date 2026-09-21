@@ -111,6 +111,7 @@ const WISE_TOOLS = [
       properties: {
         task_titles: { type: 'array', items: { type: 'string' }, description: 'The tasks to move, by title or partial title. Each must match exactly one task.' },
         folder:      { type: 'string', description: 'The folder to move them into, by name. Pass an empty string ("") — explicitly, never just omit this — to take them OUT of whatever folder they are in.' },
+        section:     { type: 'string', description: 'A named part of that folder to file them under, e.g. "Plumbing". Optional, and only alongside a real folder.' },
       },
       required: ['task_titles'],
     },
@@ -1398,6 +1399,13 @@ async function executeTool(toolName, toolInput, supabaseClient, userId, session 
       const target = await resolveFolder(supabaseClient, wantsRemoval ? null : toolInput.folder)
       if (target.error) return { success: false, error: target.error }
 
+      // A section is resolved against the folder they are being moved INTO,
+      // never the one they are leaving.
+      const intoSection = await resolveSection(
+        supabaseClient, target.projectId, wantsRemoval ? null : toolInput.section,
+      )
+      if (intoSection.error) return { success: false, error: intoSection.error }
+
       const { data: candidates, error: readError } = await supabaseClient
         .from('tasks')
         .select('id, title')
@@ -1439,17 +1447,32 @@ async function executeTool(toolName, toolInput, supabaseClient, userId, session 
 
       const { error: writeError } = await supabaseClient
         .from('tasks')
-        .update({ project_id: target.projectId, updated_at: new Date().toISOString() })
+        .update({
+          project_id: target.projectId,
+          // Always written, even as null: a task moving to a new folder
+          // cannot keep a section from the old one, and saying so explicitly
+          // beats relying on the database trigger to notice.
+          section_id: intoSection.projectId,
+          updated_at: new Date().toISOString(),
+        })
         .in('id', [...moved])
 
       if (writeError) {
         if (writeError.code === '42703' || writeError.code === 'PGRST204') {
           return { success: false, error: 'Folders are not set up on this account yet.' }
         }
+        // The section-ownership trigger. Should be unreachable — the section
+        // was resolved against this very folder — but a folder changed by
+        // another tab between the two calls would land here.
+        if (writeError.code === '23503') {
+          return { success: false, error: 'That section is not in that folder. Ask which they meant.' }
+        }
         return { success: false, error: writeError.message }
       }
 
-      const where = target.name ? `into ${target.name}` : 'out of their folder'
+      const where = target.name
+        ? `into ${target.name}${intoSection.name ? ` › ${intoSection.name}` : ''}`
+        : 'out of their folder'
       return {
         success: true,
         moved: moved.size,

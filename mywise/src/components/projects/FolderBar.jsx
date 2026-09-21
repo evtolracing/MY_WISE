@@ -12,7 +12,7 @@ import {
 } from '@mui/material'
 import {
   AddRounded, EditRounded, InventoryRounded, FolderOpenRounded,
-  FolderOffRounded, ErrorOutlineRounded, SegmentRounded,
+  FolderOffRounded, ErrorOutlineRounded, SegmentRounded, CloseRounded,
 } from '@mui/icons-material'
 import { useDroppable } from '@dnd-kit/core'
 import { tokens } from '@/theme'
@@ -125,7 +125,9 @@ export default function FolderBar({
   dragging = false,
   draggingFiled = false,
   sectionCount = 0,
+  openSection = null,
   onSelect,
+  onClearSection,
   onCreate,
   onEdit,
   onSections,
@@ -223,21 +225,58 @@ export default function FolderBar({
         </Typography>
       )}
 
-      {/* The open folder's own line: what it is for, and how to edit it. */}
+      {/* The open folder's own line: where you are, what it is for, and how
+          to edit it. */}
       {active && !dragging && (
         <Box sx={{
           display: 'flex', alignItems: 'center', gap: 1,
           mt: 1.25, pl: 0.25,
         }}>
           <FolderOpenRounded sx={{ fontSize: 15, color: active.color, flexShrink: 0 }} />
-          <Typography sx={{ fontSize: '0.8rem', color: tokens.text.secondary, flex: 1, minWidth: 0 }}>
-            {active.description || `Everything filed under ${active.name}.`}
-            {active.life_areas?.name && (
-              <Box component="span" sx={{ color: tokens.text.muted }}>
-                {' · '}{active.life_areas.name}
+
+          {openSection ? (
+            // Inside one part of the folder. The folder name is the way back
+            // up — without it the only route out of a section is the browser
+            // back button, and the page gives no sign you are in one.
+            <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.5, flex: 1, minWidth: 0 }}>
+              <Box
+                component="button"
+                type="button"
+                onClick={onClearSection}
+                sx={{
+                  background: 'none', border: 0, font: 'inherit', cursor: 'pointer',
+                  fontSize: '0.8rem', color: tokens.text.muted, px: 0.25,
+                  borderRadius: '5px',
+                  '&:hover': { color: active.color, background: alpha(active.color, 0.1) },
+                }}
+              >
+                {active.name}
               </Box>
-            )}
-          </Typography>
+              <Typography sx={{ fontSize: '0.8rem', color: tokens.text.muted }}>›</Typography>
+              <Typography sx={{
+                fontSize: '0.8rem', fontWeight: 600, color: active.color,
+                overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap',
+              }}>
+                {openSection.name}
+              </Typography>
+              <Tooltip title="Back to the whole folder">
+                <IconButton size="small" onClick={onClearSection}
+                  aria-label="Back to the whole folder"
+                  sx={{ color: tokens.text.muted, p: 0.3, '&:hover': { color: active.color } }}>
+                  <CloseRounded sx={{ fontSize: 14 }} />
+                </IconButton>
+              </Tooltip>
+            </Box>
+          ) : (
+            <Typography sx={{ fontSize: '0.8rem', color: tokens.text.secondary, flex: 1, minWidth: 0 }}>
+              {active.description || `Everything filed under ${active.name}.`}
+              {active.life_areas?.name && (
+                <Box component="span" sx={{ color: tokens.text.muted }}>
+                  {' · '}{active.life_areas.name}
+                </Box>
+              )}
+            </Typography>
+          )}
           {/* The way into naming the parts of this folder. Here rather than
               on the folder form, because you decide a folder needs sections
               while looking at the tasks that want them, not while typing its

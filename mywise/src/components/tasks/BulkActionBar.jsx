@@ -14,7 +14,7 @@ import {
 import {
   PlayArrowRounded, PauseCircleOutlineRounded, CheckCircleOutlineRounded,
   ReplayRounded, DeleteRounded, CloseRounded, SelectAllRounded,
-  FolderRounded, FolderOffRounded, CreateNewFolderRounded,
+  FolderRounded, FolderOffRounded, CreateNewFolderRounded, SegmentRounded,
 } from '@mui/icons-material'
 import { motion, AnimatePresence } from 'framer-motion'
 import { tokens } from '@/theme'
@@ -62,7 +62,10 @@ function Action({ icon: Icon, label, color, onClick, disabled }) {
  * menu leads with "New folder…", which makes one and files the selection into
  * it in a single step.
  */
-function MoveToFolder({ projects, onMove, onCreate, busy, anyFiled }) {
+function MoveToFolder({
+  projects, onMove, onCreate, busy, anyFiled,
+  sections = [], sectionFolderName = null, onMoveToSection, anySectioned,
+}) {
   const [anchor, setAnchor] = useState(null)
 
   const close = () => setAnchor(null)
@@ -106,6 +109,46 @@ function MoveToFolder({ projects, onMove, onCreate, busy, anyFiled }) {
           </MenuItem>
         ))}
 
+        {/* The sections of the folder the whole selection is already in.
+            Only then: a section belongs to one folder, so offering them for a
+            selection spread across two would be offering a move the database
+            refuses. Ticking rows and looking here is the first thing anybody
+            tries, and folders-only made sections look unreachable. */}
+        {sections.length > 0 && (
+          <Box>
+            <Divider />
+            <Typography sx={{
+              px: 2, pt: 1, pb: 0.5,
+              fontSize: '0.66rem', fontWeight: 700, letterSpacing: '0.08em',
+              textTransform: 'uppercase', color: tokens.text.muted,
+            }}>
+              In {sectionFolderName}
+            </Typography>
+            {sections.map((sec) => (
+              <MenuItem key={sec.id} onClick={() => { close(); onMoveToSection(sec.id) }} dense>
+                <ListItemIcon sx={{ minWidth: 30 }}>
+                  <SegmentRounded sx={{ fontSize: 16, color: tokens.text.muted }} />
+                </ListItemIcon>
+                <ListItemText
+                  primary={sec.name}
+                  primaryTypographyProps={{ fontSize: '0.85rem', noWrap: true }}
+                />
+              </MenuItem>
+            ))}
+            {anySectioned && (
+              <MenuItem onClick={() => { close(); onMoveToSection(null) }} dense>
+                <ListItemIcon sx={{ minWidth: 30 }}>
+                  <FolderOffRounded sx={{ fontSize: 16, color: tokens.text.muted }} />
+                </ListItemIcon>
+                <ListItemText
+                  primary="Remove from section"
+                  primaryTypographyProps={{ fontSize: '0.85rem', color: tokens.text.muted }}
+                />
+              </MenuItem>
+            )}
+          </Box>
+        )}
+
         {projects.length > 0 && <Divider />}
 
         <MenuItem onClick={() => { close(); onCreate() }} dense>
@@ -148,6 +191,9 @@ export default function BulkActionBar({
   onComplete,
   onReopen,
   onMoveToFolder,
+  onMoveToSection,
+  sections = [],
+  sectionFolderName = null,
   onCreateFolderForSelection,
   onDelete,
   onSelectAll,
@@ -264,6 +310,10 @@ export default function BulkActionBar({
                 onMove={onMoveToFolder}
                 onCreate={onCreateFolderForSelection}
                 anyFiled={selectedTasks.some((t) => t.project_id)}
+                sections={sections}
+                sectionFolderName={sectionFolderName}
+                onMoveToSection={onMoveToSection}
+                anySectioned={selectedTasks.some((t) => t.section_id)}
                 busy={busy}
               />
             )}

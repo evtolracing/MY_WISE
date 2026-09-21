@@ -180,7 +180,14 @@ describe('sections inside a folder', () => {
     // Clicking a folder chip is the commonest way to be in a folder. If
     // sections only appeared under `Group by ▸ Folder` they would look
     // broken to everyone who never touches that row.
-    expect(page).toMatch(/if \(groupBy === 'none'\) \{\s*\n\s*return urlProject \? splitBySection/)
+    expect(page).toMatch(/if \(groupBy === 'none'\) \{/)
+    expect(page).toMatch(/return urlProject \? splitBySection\(section\.open, sectionsByProject\.get\(urlProject\)\)/)
+  })
+
+  it('does not split again once you have opened one section', () => {
+    // The list is already one section. Splitting would draw that section's
+    // own heading over everything and an empty "Unsectioned" beneath it.
+    expect(page).toMatch(/if \(urlSection\) return null/)
   })
 
   it('does not subdivide a grouping that is not folders', () => {
@@ -224,6 +231,120 @@ describe('sections inside a folder', () => {
     // swapping two zeroes changes nothing — the arrow would just not work.
     const hook = read('hooks/useSections.js')
     expect(hook).toMatch(/for \(let i = 0; i < ordered\.length; i\+\+\)/)
+  })
+})
+
+describe('every verb a section needs', () => {
+  const detail = read('components/tasks/TaskDetail.jsx')
+  const quick = read('components/tasks/QuickAddRow.jsx')
+  const folderBar = read('components/projects/FolderBar.jsx')
+
+  it('add a task straight into a section', () => {
+    // The point of naming a part of a folder is to put work in it. Without
+    // this the only route was to create the task elsewhere and drag it back.
+    expect(page).toMatch(/onAdd=\{\(\) => setAddingIn\(/)
+    expect(page).toMatch(/const quickAdd = useCallback/)
+    // And it knows where it is without being told.
+    expect(page).toMatch(/section_id: \(projectId && sectionId\) \|\| null/)
+  })
+
+  it('the quick add stays open for the next one', () => {
+    // Four things out of your head in ten seconds is the whole point; a row
+    // that closes after each means finding the + again every time.
+    expect(quick).toMatch(/setTitle\(''\)/)
+    expect(quick).toMatch(/ref\.current\?\.focus\(\)/)
+  })
+
+  it('Escape throws the half-typed title away rather than saving it', () => {
+    expect(quick).toMatch(/if \(e\.key === 'Escape'\)/)
+  })
+
+  it('open a section on its own', () => {
+    expect(page).toMatch(/const setSection = useCallback/)
+    expect(page).toMatch(/next\.set\('section', sectionId\)/)
+    expect(page).toMatch(/sectionId: {2}urlSection/)
+  })
+
+  it('and get back out of it', () => {
+    expect(folderBar).toMatch(/onClearSection/)
+    expect(page).toMatch(/onClearSection=\{\(\) => setSection\(urlProject, null\)\}/)
+  })
+
+  it('changing folder drops the section rather than filtering by a foreign one', () => {
+    // A section id from the old folder would filter the new folder by
+    // something it does not have, showing an empty list with no explanation.
+    //
+    // Scoped to setFolder's own body: `next.delete('section')` also appears
+    // inside setSection, so a bare search for it passes even with this line
+    // deleted — which is exactly what happened the first time this was
+    // written.
+    const body = page.slice(
+      page.indexOf('const setFolder = useCallback'),
+      page.indexOf('const setSection = useCallback'),
+    )
+    expect(body.length, 'setFolder / setSection were renamed').toBeGreaterThan(100)
+    expect(body).toMatch(/next\.delete\('section'\)/)
+  })
+
+  it('ignores ?section= when no folder is open', () => {
+    // A stale bookmark must not silently empty the page.
+    expect(page).toMatch(/urlProject && searchParams\.get\('section'\)/)
+  })
+
+  it('collapse a section, without collapsing the folder it is in', () => {
+    // Separate sets: a folder key and a section key can collide by accident.
+    expect(page).toMatch(/const \[shutSections, setShutSections\]/)
+    expect(page).toMatch(/const partKey = `\$\{section\.key\}:\$\{part\.key\}`/)
+  })
+
+  it('the add button is not a hover-reveal', () => {
+    // There is no hover on a phone, and this is the only way to add a task
+    // to a section.
+    expect(page).toMatch(/@media \(hover: none\)': \{ opacity: 1 \}/)
+  })
+
+  it('an open task says which folder and section it is in', () => {
+    // Filing a task and then opening it to find no mention of either makes
+    // the filing look like it did not happen.
+    expect(detail).toMatch(/folder\.name/)
+    expect(detail).toMatch(/\$\{folder\.name\} › \$\{section\.name\}/)
+    // Archived folders included: a task in one is still in it.
+    expect(detail).toMatch(/includeArchived: true/)
+  })
+
+  it('there is an add row at the foot of the list, always', () => {
+    expect(page).toMatch(/autoFocus=\{false\}/)
+    expect(page).toMatch(/Add to \$\{sectionsById\.get\(urlSection\)\?\.name/)
+  })
+})
+
+describe('moving EXISTING tasks into a section', () => {
+  const bar = read('components/tasks/BulkActionBar.jsx')
+
+  it('the checkbox menu offers sections, not only folders', () => {
+    // Tick a few rows and open `Move to…` is the first thing anybody tries.
+    // Folders-only made sections look unreachable from there.
+    expect(bar).toMatch(/onMoveToSection/)
+    expect(bar).toMatch(/In \{sectionFolderName\}/)
+  })
+
+  it('and a way back out of a section', () => {
+    expect(bar).toMatch(/Remove from section/)
+    // Only when something in the selection is actually in one.
+    expect(bar).toMatch(/anySectioned/)
+    expect(bar).toMatch(/selectedTasks\.some\(\(t\) => t\.section_id\)/)
+  })
+
+  it('only when the whole selection is already in one folder', () => {
+    // A section belongs to exactly one folder. Offering them for a selection
+    // spread across two is offering a move the database refuses, and half
+    // the rows would silently not move.
+    expect(page).toMatch(/const commonFolder = useMemo/)
+    expect(page).toMatch(/selectedTasks\.every\(\(t\) => \(t\.project_id \?\? null\) === first\)/)
+  })
+
+  it('clears the selection once it has moved', () => {
+    expect(page).toMatch(/moveToSection\(\[\.\.\.selected\], sectionId\)\s*\n\s*clearSelected\(\)/)
   })
 })
 

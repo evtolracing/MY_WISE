@@ -180,6 +180,38 @@ refuses it. Every task pointing at it would instantly be in a section belonging
 to a folder it is not in, and the trigger above has no way to tell that from a
 fresh mistake.
 
+### Every verb, and where it lives
+
+The first cut of sections could be filed *into* and not added *to*, which made
+the feature look decorative. The full set:
+
+| Verb | Where |
+|---|---|
+| Create / rename / reorder / delete a section | the ☰ on the folder's line |
+| **Add a task to a section** | the `+` on the section heading, or the add line at the foot of the list |
+| **Open one section** | click the section name — `?section=` in the URL |
+| **Back out of it** | the folder name in the `Kitchen remodel › Plumbing` trail |
+| **Roll one up** | the chevron at the left of the heading |
+| **Move existing tasks in** | tick them → `Move to…` → the section, under `In <folder>`; or drag a row onto the heading; or the section chips on the task form |
+| Take one back out | `Remove from section` in the same menu |
+| See where a task lives | the folder › section chip on the task detail |
+| Ask WISE | `create_task` takes `section`; `move_tasks_to_folder` takes one too |
+
+The inline add keeps its line open after Enter and clears the field, because
+the second task is the commonest thing to happen after the first. Escape
+discards a half-typed title rather than saving it — a title saved by the wrong
+keypress has to be hunted down and deleted.
+
+The selection menu only lists sections when every ticked row is already in
+the same folder. A section belongs to exactly one folder, so offering them for
+a selection spread across two would be offering a move the database refuses —
+and half the rows would silently not move while the toast said they had.
+
+`?section=` is ignored unless `?project=` is also set, so a stale bookmark
+cannot silently empty the page; and changing folder always drops it, because a
+section id from the old folder would filter the new one by something it does
+not have.
+
 ### On screen
 
 Sections render whenever the list is showing one folder: filtered to it by

@@ -4,6 +4,7 @@ import { useAtom } from 'jotai'
 import {
   Box, Typography, Button, ToggleButton, ToggleButtonGroup,
   TextField, InputAdornment, Chip, alpha, IconButton, Skeleton, Checkbox,
+  Tooltip,
 } from '@mui/material'
 import {
   SearchRounded, AddRounded, ViewListRounded, ViewKanbanRounded,
@@ -13,6 +14,7 @@ import {
   ScheduleRounded, UnfoldLessRounded, UnfoldMoreRounded,
   ExpandMoreRounded, DragIndicatorRounded,
 } from '@mui/icons-material'
+import QuickAddRow from '@/components/tasks/QuickAddRow'
 import { format, isPast, isToday } from 'date-fns'
 import { tokens } from '@/theme'
 
@@ -367,7 +369,10 @@ function DraggableTaskRow({ task, disabled, ...rest }) {
  * `over` while something is actually being dragged, so there is no state to
  * thread through for "is a drag happening".
  */
-function SectionHeading({ id, name, count, accent, indent = 3 }) {
+function SectionHeading({
+  id, name, count, accent, indent = 3,
+  collapsed, onToggle, onOpen, onAdd,
+}) {
   const { setNodeRef, isOver } = useDroppable({
     id: `section:${id ?? 'none'}`,
     data: { sectionId: id ?? null },
@@ -378,26 +383,85 @@ function SectionHeading({ id, name, count, accent, indent = 3 }) {
     <Box
       ref={setNodeRef}
       sx={{
-        display: 'flex', alignItems: 'center', gap: 1,
-        px: 2.5, pl: indent, py: 0.75,
+        display: 'flex', alignItems: 'center', gap: 0.5,
+        px: 2.5, pl: indent, py: 0.6,
         borderBottom: `1px solid ${tokens.border.subtle}`,
         background: isOver ? alpha(colour, 0.14) : 'transparent',
         boxShadow: isOver ? `inset 3px 0 0 ${colour}` : `inset 2px 0 0 ${alpha(colour, 0.35)}`,
         transition: 'background 0.12s, box-shadow 0.12s',
+        '& .section-tools': { opacity: 0.55 },
+        '&:hover .section-tools': { opacity: 1 },
       }}
     >
-      <Typography sx={{
-        fontSize: '0.74rem', fontWeight: 600, letterSpacing: '0.03em',
-        color: isOver ? colour : tokens.text.secondary,
-      }}>
-        {name}
-      </Typography>
-      <Typography sx={{
-        fontSize: '0.7rem', color: tokens.text.muted,
-        fontVariantNumeric: 'tabular-nums',
-      }}>
-        {count}
-      </Typography>
+      {/* Roll the section up. Separate from the name, because clicking the
+          name means "show me only this", and one control cannot mean both. */}
+      <IconButton
+        size="small"
+        onClick={onToggle}
+        aria-label={collapsed ? `Expand ${name}` : `Collapse ${name}`}
+        aria-expanded={!collapsed}
+        sx={{ p: 0.3, color: tokens.text.muted, flexShrink: 0 }}
+      >
+        <ExpandMoreRounded sx={{
+          fontSize: 16,
+          transform: collapsed ? 'rotate(-90deg)' : 'none',
+          transition: 'transform 0.18s ease',
+        }} />
+      </IconButton>
+
+      {/* The name opens the section on its own — the list narrows to just
+          this part of the folder, and the address bar says so. */}
+      <Box
+        component="button"
+        type="button"
+        onClick={onOpen}
+        sx={{
+          display: 'flex', alignItems: 'center', gap: 1,
+          background: 'none', border: 0, font: 'inherit',
+          cursor: onOpen ? 'pointer' : 'default',
+          textAlign: 'left', px: 0.25, py: 0.25,
+          borderRadius: '6px',
+          '&:hover': onOpen ? { background: alpha(colour, 0.12) } : undefined,
+        }}
+      >
+        <Typography sx={{
+          fontSize: '0.74rem', fontWeight: 600, letterSpacing: '0.03em',
+          color: isOver ? colour : tokens.text.secondary,
+        }}>
+          {name}
+        </Typography>
+        <Typography sx={{
+          fontSize: '0.7rem', color: tokens.text.muted,
+          fontVariantNumeric: 'tabular-nums',
+        }}>
+          {count}
+        </Typography>
+      </Box>
+
+      <Box sx={{ flex: 1 }} />
+
+      {/* Add a task straight into this section. The whole point of naming a
+          part of a folder is to put work in it; without this the only route
+          was to create the task somewhere else and drag it here. */}
+      {onAdd && (
+        <Tooltip title={`Add a task to ${name}`}>
+          <IconButton
+            className="section-tools"
+            size="small"
+            onClick={onAdd}
+            aria-label={`Add a task to ${name}`}
+            sx={{
+              p: 0.3, color: colour, flexShrink: 0,
+              transition: 'opacity 0.15s',
+              // Never a hover-reveal: there is no hover on a phone, and this
+              // would be the only way to add a task to a section.
+              '@media (hover: none)': { opacity: 1 },
+            }}
+          >
+            <AddRounded sx={{ fontSize: 17 }} />
+          </IconButton>
+        </Tooltip>
+      )}
     </Box>
   )
 }
@@ -532,15 +596,39 @@ export default function TasksPage() {
   // tasks. The atom is kept in step for the rest of the page, one render
   // later, which is soon enough for a chip's colour.
   const urlProject = searchParams.get('project') || null
+  // A section is only ever meaningful inside its folder, so it is ignored
+  // unless a folder is open. That also means a stale ?section= left in a
+  // bookmark cannot silently empty the page.
+  const urlSection = (urlProject && searchParams.get('section')) || null
+
   useEffect(() => {
-    setFilters((f) => (f.project === urlProject ? f : { ...f, project: urlProject }))
-  }, [urlProject, setFilters])
+    setFilters((f) => (
+      f.project === urlProject && f.section === urlSection
+        ? f
+        : { ...f, project: urlProject, section: urlSection }
+    ))
+  }, [urlProject, urlSection, setFilters])
 
   const setFolder = useCallback((id) => {
     setSearchParams((prev) => {
       const next = new URLSearchParams(prev)
       if (id) next.set('project', id)
       else next.delete('project')
+      // Changing folder always drops the section — the old one belongs to
+      // the folder you just left, and leaving it in the URL would filter the
+      // new folder by a section it does not have, showing nothing.
+      next.delete('section')
+      return next
+    }, { replace: true })
+  }, [setSearchParams])
+
+  /** Open one section of a folder, or step back up to the whole folder. */
+  const setSection = useCallback((projectId, sectionId) => {
+    setSearchParams((prev) => {
+      const next = new URLSearchParams(prev)
+      if (projectId) next.set('project', projectId)
+      if (sectionId) next.set('section', sectionId)
+      else next.delete('section')
       return next
     }, { replace: true })
   }, [setSearchParams])
@@ -554,8 +642,9 @@ export default function TasksPage() {
     lifeAreaId: filters.lifeArea,
     // From the URL, not the atom — see above.
     projectId:  urlProject,
+    sectionId:  urlSection,
     search:     filters.search,
-  }), [filters.status, filters.priority, filters.lifeArea, urlProject, filters.search])
+  }), [filters.status, filters.priority, filters.lifeArea, urlProject, urlSection, filters.search])
 
   const { tasks: fetched, isLoading, createTask, updateTask, toggleTask, moveTask, delayTask, deleteTask,
           bulkUpdate, bulkDelete, isBulkBusy } = useTasks(queryFilters)
@@ -604,6 +693,10 @@ export default function TasksPage() {
     // be inside a folder — you click its chip — and leaving it out would
     // mean sections only appeared when you also happened to be grouping.
     if (groupBy === 'none') {
+      // Already narrowed to ONE section: splitting it again would draw that
+      // section's own heading over the whole list and an empty
+      // "Unsectioned" under it. The breadcrumb says where you are instead.
+      if (urlSection) return null
       return urlProject ? splitBySection(section.open, sectionsByProject.get(urlProject)) : null
     }
 
@@ -611,7 +704,45 @@ export default function TasksPage() {
     if (groupBy !== 'project') return null
     if (!section.key || section.key === '__none') return null
     return splitBySection(section.open, sectionsByProject.get(section.key))
-  }, [groupBy, urlProject, sectionsByProject])
+  }, [groupBy, urlProject, urlSection, sectionsByProject])
+
+  // Which section's inline add row is open, keyed the same way the parts
+  // are: a section id, or '__unsectioned', or '__folder' for the whole thing.
+  const [addingIn, setAddingIn] = useState(null)
+
+  // Sections rolled up. Separate from `collapsed`, which is for the outer
+  // groups — a folder and a section inside it can share a key only by
+  // coincidence, and sharing the set would collapse both.
+  const [shutSections, setShutSections] = useState(() => new Set())
+
+  const toggleSectionPart = useCallback((key) => {
+    setShutSections((prev) => {
+      const next = new Set(prev)
+      if (next.has(key)) next.delete(key)
+      else next.add(key)
+      return next
+    })
+  }, [])
+
+  /**
+   * Create a task exactly where the row that made it is sitting.
+   *
+   * The folder and section are not asked for — they are known from the place
+   * the + was pressed, which is the entire point of an inline add.
+   */
+  const quickAdd = useCallback((title, { projectId, sectionId }) => {
+    createTask({
+      title,
+      project_id: projectId ?? null,
+      section_id: (projectId && sectionId) || null,
+      // Inherited from the folder when it has one. Somebody who files their
+      // remodel under Family expects its tasks to count as Family in the
+      // analytics without setting it on every single one.
+      life_area_id: projectId
+        ? (projectsById.get(projectId)?.life_area_id ?? null)
+        : null,
+    })
+  }, [createTask, projectsById])
 
   const toggleDone = useCallback((key) => {
     setDoneOpen((prev) => {
@@ -969,6 +1100,22 @@ export default function TasksPage() {
   const openTasks = sections[0]?.open ?? EMPTY_LIST
   const doneTasks = sections[0]?.done ?? EMPTY_LIST
 
+  // The one folder every selected task is already in, or null when the
+  // selection straddles two. A section belongs to exactly one folder, so
+  // offering sections for a mixed selection would be offering a move the
+  // database refuses — and half the rows would silently not move.
+  const commonFolder = useMemo(() => {
+    if (selectedTasks.length === 0) return null
+    const first = selectedTasks[0].project_id ?? null
+    if (!first) return null
+    return selectedTasks.every((t) => (t.project_id ?? null) === first) ? first : null
+  }, [selectedTasks])
+
+  const selectionSections = useMemo(
+    () => (commonFolder ? sectionsByProject.get(commonFolder) ?? EMPTY_LIST : EMPTY_LIST),
+    [commonFolder, sectionsByProject],
+  )
+
   const isDesktop = typeof window !== 'undefined' && window.innerWidth > 768
 
   // How much is inside the folder queued for deletion, for the dialog's
@@ -1052,7 +1199,9 @@ export default function TasksPage() {
         // Wrapped: this is an IconButton, so an unwrapped reference would
         // hand the click event in as the list of tasks to file.
         onCreate={() => openFolderCreate()}
-        sectionCount={(sectionsByProject.get(filters.project) ?? EMPTY_LIST).length}
+        sectionCount={(sectionsByProject.get(urlProject) ?? EMPTY_LIST).length}
+        openSection={urlSection ? sectionsById.get(urlSection) : null}
+        onClearSection={() => setSection(urlProject, null)}
         onSections={(folder) => {
           setEditingFolder(folder)
           setDrawerMode('folder-sections')
@@ -1223,7 +1372,7 @@ export default function TasksPage() {
               )}
               {filters.project && (
                 <Button variant="outlined" startIcon={<AddRounded />} size="small" onClick={openCreate}>
-                  Add the first task to this folder
+                  {urlSection ? 'Add the first task to this section' : 'Add the first task to this folder'}
                 </Button>
               )}
             </Box>
@@ -1290,17 +1439,39 @@ export default function TasksPage() {
                     // the right shape for most folders and stays that way
                     // until somebody names a part.
                     if (!parts) return section.open.map(renderRow)
-                    return parts.map((part) => (
-                      <Box key={part.key}>
-                        <SectionHeading
-                          id={part.sectionId}
-                          name={part.name}
-                          count={part.tasks.length}
-                          accent={section.color}
-                        />
-                        {part.tasks.map(renderRow)}
-                      </Box>
-                    ))
+                    return parts.map((part) => {
+                      const partKey = `${section.key}:${part.key}`
+                      const rolled = shutSections.has(partKey)
+                      return (
+                        <Box key={part.key}>
+                          <SectionHeading
+                            id={part.sectionId}
+                            name={part.name}
+                            count={part.tasks.length}
+                            accent={section.color}
+                            collapsed={rolled}
+                            onToggle={() => toggleSectionPart(partKey)}
+                            onOpen={part.sectionId
+                              ? () => setSection(section.key, part.sectionId)
+                              : undefined}
+                            onAdd={() => setAddingIn(partKey)}
+                          />
+                          {addingIn === partKey && (
+                            <QuickAddRow
+                              accent={section.color}
+                              indent={4}
+                              placeholder={`Add to ${part.name}…`}
+                              onAdd={(title) => quickAdd(title, {
+                                projectId: section.key,
+                                sectionId: part.sectionId,
+                              })}
+                              onClose={() => setAddingIn(null)}
+                            />
+                          )}
+                          {!rolled && part.tasks.map(renderRow)}
+                        </Box>
+                      )
+                    })
                   })()}
 
                   {!shut && (
@@ -1325,18 +1496,40 @@ export default function TasksPage() {
                   // Inside a folder that has sections. Not virtualised: the
                   // list is already narrowed to one folder, and a virtual
                   // window cannot hold headings between its rows.
-                  return parts.map((part) => (
-                    <Box key={part.key}>
-                      <SectionHeading
-                        id={part.sectionId}
-                        name={part.name}
-                        count={part.tasks.length}
-                        accent={projectsById.get(urlProject)?.color}
-                        indent={2.5}
-                      />
-                      {part.tasks.map(renderRow)}
-                    </Box>
-                  ))
+                  const accent = projectsById.get(urlProject)?.color
+                  return parts.map((part) => {
+                    const rolled = shutSections.has(part.key)
+                    return (
+                      <Box key={part.key}>
+                        <SectionHeading
+                          id={part.sectionId}
+                          name={part.name}
+                          count={part.tasks.length}
+                          accent={accent}
+                          indent={2.5}
+                          collapsed={rolled}
+                          onToggle={() => toggleSectionPart(part.key)}
+                          onOpen={part.sectionId
+                            ? () => setSection(urlProject, part.sectionId)
+                            : undefined}
+                          onAdd={() => setAddingIn(part.key)}
+                        />
+                        {addingIn === part.key && (
+                          <QuickAddRow
+                            accent={accent}
+                            indent={4}
+                            placeholder={`Add to ${part.name}…`}
+                            onAdd={(title) => quickAdd(title, {
+                              projectId: urlProject,
+                              sectionId: part.sectionId,
+                            })}
+                            onClose={() => setAddingIn(null)}
+                          />
+                        )}
+                        {!rolled && part.tasks.map(renderRow)}
+                      </Box>
+                    )
+                  })
                 }
                 return openTasks.length > 60 ? (
                   <VirtualList items={openTasks} height={600}>
@@ -1346,6 +1539,23 @@ export default function TasksPage() {
                   <AnimatedList>{openTasks.map(renderRow)}</AnimatedList>
                 )
               })()}
+
+              {/* Always here, not behind a +. This is the bottom of the
+                  list you are looking at, and "one more thing" is the most
+                  common thing to want at the bottom of a list. */}
+              <QuickAddRow
+                accent={projectsById.get(urlProject)?.color}
+                placeholder={
+                  urlSection ? `Add to ${sectionsById.get(urlSection)?.name ?? 'this section'}…`
+                  : urlProject ? `Add to ${projectsById.get(urlProject)?.name ?? 'this folder'}…`
+                  : 'Add a task…'
+                }
+                autoFocus={false}
+                onAdd={(title) => quickAdd(title, {
+                  projectId: urlProject,
+                  sectionId: urlSection,
+                })}
+              />
 
               <CompletedBand
                 count={doneTasks.length}
@@ -1490,6 +1700,12 @@ export default function TasksPage() {
               ? `${countLabel(ids.length)} moved to ${name}`
               : `${countLabel(ids.length)} taken out of their folder`,
           })
+          clearSelected()
+        }}
+        sections={selectionSections}
+        sectionFolderName={projectsById.get(commonFolder)?.name ?? null}
+        onMoveToSection={(sectionId) => {
+          moveToSection([...selected], sectionId)
           clearSelected()
         }}
         onCreateFolderForSelection={() => openFolderCreate([...selected])}

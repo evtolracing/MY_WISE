@@ -68,7 +68,7 @@ const TASK_SELECT = `
 // not changed, and asking for them turns every mutation into a join.
 const RETURN_SELECT = '*, life_areas(id, name, color, icon)'
 
-async function fetchTasks({ status, priority, lifeAreaId, projectId, search, parentId = null } = {}) {
+async function fetchTasks({ status, priority, lifeAreaId, projectId, sectionId, search, parentId = null } = {}) {
   let query = supabase
     .from('tasks')
     .select(TASK_SELECT)
@@ -85,6 +85,10 @@ async function fetchTasks({ status, priority, lifeAreaId, projectId, search, par
   // by means the projects table exists, so this cannot be the thing that asks
   // an un-migrated database about a column it has not got.
   if (projectId)  query = query.eq('project_id', projectId)
+  // Same reasoning: having a section id to filter by means the sections
+  // migration has run, so this cannot be what asks an un-migrated database
+  // about a column it has not got.
+  if (sectionId)  query = query.eq('section_id', sectionId)
 
   const { data, error } = await query
   if (error) throw error

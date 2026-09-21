@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useState, useMemo } from 'react'
 import {
   Box, Typography, Button, Chip, alpha, IconButton,
   TextField, CircularProgress, Divider,
@@ -8,11 +8,25 @@ import {
   CheckCircleOutlineRounded, RadioButtonUncheckedRounded,
   AddRounded, CalendarTodayRounded, TimerRounded, SubdirectoryArrowRightRounded,
   PauseCircleOutlineRounded, PlayArrowRounded,
-  ScheduleRounded,
+  ScheduleRounded, FolderOpenRounded,
 } from '@mui/icons-material'
 import { motion, AnimatePresence } from 'framer-motion'
 import { format, isPast, isToday } from 'date-fns'
 import { tokens } from '@/theme'
+import { useProjects } from '@/hooks/useProjects'
+import { useSections } from '@/hooks/useSections'
+
+/**
+ * Folders keyed by id, archived ones included.
+ *
+ * Archived matters here: a task filed in a folder that was later archived is
+ * still in it, and a detail panel that showed nothing would be claiming the
+ * task is loose when it is not.
+ */
+function useProjectsById() {
+  const { projects } = useProjects({ includeArchived: true })
+  return { byId: useMemo(() => new Map(projects.map((p) => [p.id, p])), [projects]) }
+}
 
 // Parse date-only string as local midnight (not UTC)
 function parseDateLocal(dateStr) {
@@ -39,6 +53,10 @@ const PRIORITY_COLORS = palette(() => ({
 export default function TaskDetail({ taskId, onEdit, onDelete, onClose }) {
   const { data: task, isLoading } = useTask(taskId)
   const { toggleTask, deleteTask, breakdownTask, isBreakingDown, createTask, moveTask, delayTask } = useTasks()
+  // Above the `isLoading` early return, because hooks cannot be called
+  // conditionally. Both are cached lists the page already holds.
+  const { byId: projectsById } = useProjectsById()
+  const { byId: sectionsById } = useSections()
   const [newSubtask, setNewSubtask] = useState('')
   const [addingSubtask, setAddingSubtask] = useState(false)
   const [delaying, setDelaying] = useState(false)
@@ -87,6 +105,12 @@ export default function TaskDetail({ taskId, onEdit, onDelete, onClose }) {
     onClose?.()
   }
 
+  // Resolved from the folder and section lists rather than embedded on the
+  // task, the same way the row does it — one copy of every name, so renaming
+  // a folder updates everywhere at once.
+  const folder = task?.project_id ? projectsById.get(task.project_id) : null
+  const section = task?.section_id ? sectionsById.get(task.section_id) : null
+
   return (
     <Box>
       {/* Meta chips */}
@@ -103,6 +127,23 @@ export default function TaskDetail({ taskId, onEdit, onDelete, onClose }) {
         />
         {task.life_areas && (
           <Chip label={task.life_areas.name} size="small" />
+        )}
+        {/* Where this task actually lives. It was possible to file a task in
+            a folder and a section and then open it to find no mention of
+            either — which makes the filing look like it did not happen. */}
+        {folder && (
+          <Chip
+            icon={<FolderOpenRounded sx={{ fontSize: 12 }} />}
+            label={section ? `${folder.name} › ${section.name}` : folder.name}
+            size="small"
+            sx={{
+              bgcolor: alpha(folder.color || tokens.gold[400], 0.12),
+              color: folder.color || tokens.gold[400],
+              border: `1px solid ${alpha(folder.color || tokens.gold[400], 0.3)}`,
+              fontSize: '0.72rem',
+              '& .MuiChip-icon': { color: 'inherit' },
+            }}
+          />
         )}
         {task.ai_generated && (
           <Chip

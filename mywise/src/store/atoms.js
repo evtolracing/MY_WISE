@@ -25,6 +25,9 @@ export const taskFiltersAtom  = atom({
   // A folder id. Set by the sidebar, by the folder strip, and by ?project= in
   // the URL, which is what makes a folder link shareable and bookmarkable.
   project:    null,
+  // A section id, from ?section=. Always alongside a project — a section
+  // only exists inside its folder, and the two are set and cleared together.
+  section:    null,
   // A tag string. Filtered in the browser rather than the query — tags is a
   // TEXT[] and PostgREST array containment needs hand-escaped user input.
   tag:        null,
@@ -40,10 +43,14 @@ export const taskGroupByAtom = atom('none')
 // Clear button people stop pressing.
 export const activeFilterCountAtom = atom((get) => {
   const f = get(taskFiltersAtom)
+  // `section` is NOT counted separately: it can only be set with a folder,
+  // so counting both would make one choice read as two filters and the
+  // "2 filters" badge would never match what is on the bar.
   return [f.status, f.priority, f.lifeArea, f.project, f.tag, f.search].filter(Boolean).length
 })
 
 /** Every filter off. One definition, so Clear can never miss a new one. */
 export const NO_TASK_FILTERS = Object.freeze({
-  status: null, priority: null, lifeArea: null, project: null, tag: null, search: '',
+  status: null, priority: null, lifeArea: null,
+  project: null, section: null, tag: null, search: '',
 })
