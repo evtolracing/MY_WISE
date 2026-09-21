@@ -42,3 +42,5 @@ supabase/.temp/
 
 .execution-*.txt
 *.out
+*-output.txt
+*-verbatim.txt
