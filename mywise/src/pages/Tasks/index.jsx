@@ -499,7 +499,7 @@ export default function TasksPage() {
   const { projects: allProjects } = useProjects({ includeArchived: true })
   const {
     byProject: sectionsByProject, byId: sectionsById,
-    needsMigration: _sectionsMissing,
+    needsMigration: sectionsMissing,
     createSection, updateSection, reorderSection, deleteSection,
   } = useSections()
   const { lifeAreas } = useLifeAreas()
@@ -1453,6 +1453,7 @@ export default function TasksPage() {
             project={editingFolder}
             sections={sectionsByProject.get(editingFolder.id) ?? EMPTY_LIST}
             counts={sectionCounts}
+            needsMigration={sectionsMissing}
             onCreate={createSection}
             onSave={updateSection}
             onMove={(section, direction) =>

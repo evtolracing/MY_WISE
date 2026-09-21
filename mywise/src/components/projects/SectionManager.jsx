@@ -16,6 +16,7 @@ import {
 } from '@mui/material'
 import {
   AddRounded, DeleteOutlineRounded, ArrowUpwardRounded, ArrowDownwardRounded,
+  ErrorOutlineRounded,
 } from '@mui/icons-material'
 import { tokens } from '@/theme'
 import ConfirmDialog from '@/components/common/ConfirmDialog'
@@ -100,7 +101,8 @@ function Row({ section, index, count, accent, counts, onSave, onMove, onDelete }
  * identical.
  */
 export default function SectionManager({
-  project, sections = [], counts, onCreate, onSave, onMove, onConfirmedDelete,
+  project, sections = [], counts, needsMigration = false,
+  onCreate, onSave, onMove, onConfirmedDelete,
 }) {
   const [adding, setAdding] = useState('')
   const [pendingDelete, setPendingDelete] = useState(null)
@@ -113,6 +115,32 @@ export default function SectionManager({
   }
 
   const inside = counts?.get(pendingDelete?.id)?.total ?? 0
+
+  // Said out loud rather than left to look like "you have not made one yet".
+  // Those two states are identical on screen and completely different to fix
+  // — see FolderBar's version of this same banner.
+  if (needsMigration) {
+    return (
+      <Box sx={{
+        display: 'flex', alignItems: 'center', gap: 1,
+        px: 1.75, py: 1.25, borderRadius: '10px',
+        border: `1px solid ${alpha(tokens.status.warning, 0.35)}`,
+        background: alpha(tokens.status.warning, 0.07),
+      }}>
+        <ErrorOutlineRounded sx={{ fontSize: 17, color: tokens.status.warning, flexShrink: 0 }} />
+        <Typography sx={{ fontSize: '0.82rem', color: tokens.text.secondary }}>
+          Sections need one more database migration before they work —{' '}
+          <Box component="code" sx={{
+            fontFamily: 'ui-monospace, monospace', fontSize: '0.78rem',
+            px: 0.5, borderRadius: '4px', background: tokens.bg.overlay,
+          }}>
+            20260920040000_task_sections.sql
+          </Box>
+          . Everything else in this folder is unaffected.
+        </Typography>
+      </Box>
+    )
+  }
 
   return (
     <Box>
