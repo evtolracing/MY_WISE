@@ -6,12 +6,15 @@
 // Actions that would be a no-op for the whole selection are hidden, not
 // disabled — a greyed-out "Start" on five in-progress tasks is noise.
 
+import { useState } from 'react'
 import {
   Box, Typography, Button, IconButton, alpha, Tooltip, CircularProgress,
+  Menu, MenuItem, ListItemIcon, ListItemText, Divider,
 } from '@mui/material'
 import {
   PlayArrowRounded, PauseCircleOutlineRounded, CheckCircleOutlineRounded,
   ReplayRounded, DeleteRounded, CloseRounded, SelectAllRounded,
+  FolderRounded, FolderOffRounded,
 } from '@mui/icons-material'
 import { motion, AnimatePresence } from 'framer-motion'
 import { tokens } from '@/theme'
@@ -45,14 +48,72 @@ function Action({ icon: Icon, label, color, onClick, disabled }) {
   )
 }
 
+/**
+ * Filing the selection into a folder.
+ *
+ * A menu rather than a row of folder buttons: somebody with fifteen folders
+ * would otherwise get a bar wider than the screen. Hidden entirely when there
+ * are no folders yet, since an empty menu is a dead control.
+ */
+function MoveToFolder({ projects, onMove, busy }) {
+  const [anchor, setAnchor] = useState(null)
+  if (!projects?.length) return null
+
+  const choose = (id) => { setAnchor(null); onMove(id) }
+
+  return (
+    <>
+      <Action
+        icon={FolderRounded}
+        label="Move to…"
+        onClick={(e) => setAnchor(e.currentTarget)}
+        disabled={busy}
+      />
+      <Menu
+        anchorEl={anchor}
+        open={!!anchor}
+        onClose={() => setAnchor(null)}
+        anchorOrigin={{ vertical: 'top', horizontal: 'center' }}
+        transformOrigin={{ vertical: 'bottom', horizontal: 'center' }}
+        slotProps={{ paper: { sx: { maxHeight: 320, minWidth: 210 } } }}
+      >
+        {projects.map((p) => (
+          <MenuItem key={p.id} onClick={() => choose(p.id)} dense>
+            <ListItemIcon sx={{ minWidth: 30, fontSize: '1rem' }}>{p.icon ?? '📁'}</ListItemIcon>
+            <ListItemText
+              primary={p.name}
+              primaryTypographyProps={{ fontSize: '0.85rem', noWrap: true }}
+            />
+            <Box sx={{ width: 8, height: 8, borderRadius: '50%', bgcolor: p.color, ml: 1, flexShrink: 0 }} />
+          </MenuItem>
+        ))}
+        <Divider />
+        {/* Taking a task OUT of a folder has to be reachable, or the only way
+            back is to open each one and clear it by hand. */}
+        <MenuItem onClick={() => choose(null)} dense>
+          <ListItemIcon sx={{ minWidth: 30 }}>
+            <FolderOffRounded sx={{ fontSize: 17, color: tokens.text.muted }} />
+          </ListItemIcon>
+          <ListItemText
+            primary="Remove from folder"
+            primaryTypographyProps={{ fontSize: '0.85rem', color: tokens.text.muted }}
+          />
+        </MenuItem>
+      </Menu>
+    </>
+  )
+}
+
 export default function BulkActionBar({
   selectedTasks = [],
   totalVisible = 0,
   busy = false,
+  projects = [],
   onStart,
   onPause,
   onComplete,
   onReopen,
+  onMoveToFolder,
   onDelete,
   onSelectAll,
   onClear,
@@ -143,6 +204,10 @@ export default function BulkActionBar({
             {actions.reopen && (
               <Action icon={ReplayRounded} label="Reopen"
                 onClick={onReopen} disabled={busy} />
+            )}
+
+            {onMoveToFolder && (
+              <MoveToFolder projects={projects} onMove={onMoveToFolder} busy={busy} />
             )}
 
             <Box sx={{ width: 1, height: 22, bgcolor: tokens.border.default, mx: 0.5, flexShrink: 0 }} />

@@ -22,6 +22,14 @@ const PAGE_TITLES = {
   '/analytics':    'Analytics',
   '/integrations': 'Integrations',
   '/settings':     'Settings',
+  // These four were missing, so the header and the browser tab both read
+  // "MY WISE" on Journey, Memory, Plans and Admin — every page in the app
+  // named itself except the ones nobody had got round to adding.
+  '/journey':      'Spiritual Journey',
+  '/memory':       'WISE Memory',
+  '/plans':        'Plans & billing',
+  '/handbook':     'Handbook',
+  '/admin':        'Admin',
 }
 
 export default function AppShell() {

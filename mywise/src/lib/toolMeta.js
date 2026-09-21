@@ -33,6 +33,7 @@ import {
   PsychologyRounded, MenuBookRounded, NotificationsActiveRounded,
   FlagRounded, ScheduleRounded, RepeatRounded,
   LoopRounded, LocalFireDepartmentRounded,
+  FolderRounded, CreateNewFolderRounded, DriveFileMoveRounded,
 } from '@mui/icons-material'
 import { palette } from '@/lib/palette'
 import { tokens } from '@/theme'
@@ -72,6 +73,13 @@ export const TOOL_META = {
   delete_task:           { label: 'Deleting task',          tone: 'error',   icon: DeleteOutlineRounded,     invalidates: ['tasks'],  writes: true, confirms: true },
   bulk_reschedule_tasks: { label: 'Rescheduling tasks',     tone: 'gold',    icon: ScheduleRounded,          invalidates: ['tasks'],  writes: true, confirms: true },
   reschedule_all_tasks:  { label: 'Rescheduling everything', tone: 'gold',   icon: ScheduleRounded,          invalidates: ['tasks'],  writes: true, confirms: true },
+
+  // ── Folders ──────────────────────────────────────────────────────────────
+  // Creating or moving invalidates BOTH: the folder list because its open
+  // count changed, and the task list because a chip on a row did.
+  list_folders:          { label: 'Checking folders',       tone: 'gold',    icon: FolderRounded,            invalidates: ['projects'], writes: false },
+  create_folder:         { label: 'Making a folder',        tone: 'gold',    icon: CreateNewFolderRounded,   invalidates: ['projects'], writes: true },
+  move_tasks_to_folder:  { label: 'Filing tasks',           tone: 'gold',    icon: DriveFileMoveRounded,     invalidates: ['tasks', 'projects'], writes: true },
 
   // ── Calendar ─────────────────────────────────────────────────────────────
   create_event:          { label: 'Adding to calendar',     tone: 'ice',     icon: CalendarTodayRounded,     invalidates: ['events'], writes: true },

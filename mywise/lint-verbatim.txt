@@ -1,0 +1,39 @@
+﻿
+> mywise@2.0.0 lint
+> eslint src --ext .js,.jsx --report-unused-disable-directives --max-warnings 0
+
+
+C:\Users\evtol\OneDrive\Desktop\Personal\Wise_AI\My_Wise\MY_WISE\mywise\src\components\layout\Sidebar.jsx
+    4:14  warning  'ListItem' is defined but never used                                                            unused-imports/no-unused-imports
+   13:34  warning  'NotificationsRounded' is defined but never used                                                unused-imports/no-unused-imports
+  199:26  warning  'signOut' is assigned a value but never used. Allowed unused vars must match /^_/u              unused-imports/no-unused-vars
+  200:46  warning  'toggleNotifications' is assigned a value but never used. Allowed unused vars must match /^_/u  unused-imports/no-unused-vars
+
+C:\Users\evtol\OneDrive\Desktop\Personal\Wise_AI\My_Wise\MY_WISE\mywise\src\components\projects\ProjectForm.jsx
+  23:14  warning  Fast refresh only works when a file only exports components. Use a new file to share constants or functions between components  react-refresh/only-export-components
+
+C:\Users\evtol\OneDrive\Desktop\Personal\Wise_AI\My_Wise\MY_WISE\mywise\src\hooks\useTasks.js
+    1:10  warning  'useMemo' is defined but never used  unused-imports/no-unused-imports
+    1:19  warning  'useRef' is defined but never used   unused-imports/no-unused-imports
+  387:19  error    Empty block statement                no-empty
+
+C:\Users\evtol\OneDrive\Desktop\Personal\Wise_AI\My_Wise\MY_WISE\mywise\src\pages\Settings\index.jsx
+   4:11  warning  'FormControlLabel' is defined but never used  unused-imports/no-unused-imports
+   5:48  warning  'Slider' is defined but never used            unused-imports/no-unused-imports
+  14:10  warning  'motion' is defined but never used            unused-imports/no-unused-imports
+  20:10  warning  'SpringCard' is defined but never used        unused-imports/no-unused-imports
+
+C:\Users\evtol\OneDrive\Desktop\Personal\Wise_AI\My_Wise\MY_WISE\mywise\src\pages\Tasks\index.jsx
+   11:32  warning  'FilterListRounded' is defined but never used                                                                                               unused-imports/no-unused-imports
+   17:10  warning  'motion' is defined but never used                                                                                                          unused-imports/no-unused-imports
+   49:3   warning  'selectionState' is defined but never used                                                                                                  unused-imports/no-unused-imports
+  403:38  warning  'isFetching' is assigned a value but never used. Allowed unused vars must match /^_/u                                                       unused-imports/no-unused-vars
+  453:6   warning  React Hook useCallback has missing dependencies: 'setDrawerOpen' and 'setSelectedTask'. Either include them or remove the dependency array  react-hooks/exhaustive-deps
+  459:6   warning  React Hook useCallback has missing dependencies: 'setDrawerOpen' and 'setSelectedTask'. Either include them or remove the dependency array  react-hooks/exhaustive-deps
+
+C:\Users\evtol\OneDrive\Desktop\Personal\Wise_AI\My_Wise\MY_WISE\mywise\src\router.jsx
+  57:10  warning  Fast refresh only works when a file only exports components. Move your component(s) to a separate file  react-refresh/only-export-components
+
+Γ£û 19 problems (1 error, 18 warnings)
+  0 errors and 11 warnings potentially fixable with the `--fix` option.
+

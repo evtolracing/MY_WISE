@@ -1,7 +1,8 @@
 import { useQuery, useMutation, useQueryClient, keepPreviousData } from '@tanstack/react-query'
 import { supabase } from '@/lib/supabase'
 import { useAuthStore } from '@/store/auth'
-import { toast } from '@/lib/toast'
+import { toast } from '@/components/common/WiseToaster'
+import { withSchemaFallback } from '@/lib/pendingMigration'
 
 // ─── Query keys ───────────────────────────────────────────────────────────────
 export const taskKeys = {
@@ -13,6 +14,19 @@ export const taskKeys = {
 
 // Stable empty filters object — prevents new query key on every render
 const EMPTY_FILTERS = {}
+
+// ─── Helper: what a task write makes stale ───────────────────────────────────
+//
+// The task lists, obviously — and the folder counts, which are NOT derived
+// from them. `project_progress` is its own query, and the sidebar and the
+// folder bar render straight off it, so without this a task created in a
+// folder, completed, or moved out of one leaves the number beside that folder
+// frozen for the rest of the session. Nothing refetches it: the app turns
+// window-focus refetching off globally.
+function invalidateTaskWrites(qc) {
+  qc.invalidateQueries({ queryKey: taskKeys.all })
+  qc.invalidateQueries({ queryKey: ['projects', 'progress'] })
+}
 
 // ─── Helper: update a task in ALL cached list queries ────────────────────────
 function updateTaskInAllLists(qc, id, updater) {
@@ -36,14 +50,28 @@ function rollbackAll(qc, snapshots) {
 }
 
 // ─── Fetch tasks ──────────────────────────────────────────────────────────────
-async function fetchTasks({ status, priority, lifeAreaId, search, parentId = null } = {}) {
+
+// A task's folder is NOT embedded here, deliberately. `project_id` arrives
+// with `*` and the pages that show a folder already hold the folder list, so
+// they resolve the name and colour from that. Embedding would add a join to
+// every task query, put a second copy of every folder's name in the cache to
+// go stale when one is renamed — and, less obviously, name a table that does
+// not exist on a database where the projects migration has not run yet, which
+// PostgREST answers by rejecting the whole query. See lib/pendingMigration.js.
+const TASK_SELECT = `
+  *,
+  life_areas(id, name, color, icon),
+  subtasks:tasks!parent_task_id(id, title, status)
+`
+
+// What a write returns. No subtasks: a freshly written row's children have
+// not changed, and asking for them turns every mutation into a join.
+const RETURN_SELECT = '*, life_areas(id, name, color, icon)'
+
+async function fetchTasks({ status, priority, lifeAreaId, projectId, search, parentId = null } = {}) {
   let query = supabase
     .from('tasks')
-    .select(`
-      *,
-      life_areas(id, name, color, icon),
-      subtasks:tasks!parent_task_id(id, title, status)
-    `)
+    .select(TASK_SELECT)
     .is('parent_task_id', parentId)  // top-level tasks only
     .neq('status', 'cancelled')
     .order('sort_order', { ascending: true })
@@ -53,6 +81,10 @@ async function fetchTasks({ status, priority, lifeAreaId, search, parentId = nul
   if (priority)   query = query.eq('priority', priority)
   if (lifeAreaId) query = query.eq('life_area_id', lifeAreaId)
   if (search)     query = query.ilike('title', `%${search}%`)
+  // Only sent when a folder is genuinely chosen. Having a folder id to filter
+  // by means the projects table exists, so this cannot be the thing that asks
+  // an un-migrated database about a column it has not got.
+  if (projectId)  query = query.eq('project_id', projectId)
 
   const { data, error } = await query
   if (error) throw error
@@ -78,31 +110,39 @@ export function useTasks(filters) {
   // ── Create task ─────────────────────────────────────────────────────────
   const createTask = useMutation({
     mutationFn: async (data) => {
-      const { data: task, error } = await supabase
-        .from('tasks')
-        .insert({
-          user_id:            user.id,
-          title:              data.title,
-          description:        data.description ?? null,
-          status:             data.status ?? 'todo',
-          priority:           data.priority ?? 'medium',
-          due_date:           data.due_date ?? null,
-          scheduled_at:       data.scheduled_at ?? null,
-          life_area_id:       data.life_area_id ?? null,
-          parent_task_id:     data.parent_task_id ?? null,
-          tags:               data.tags ?? [],
-          recurrence:         data.recurrence ?? null,
-          estimated_minutes:  data.estimated_minutes ?? null,
-          ai_generated:       data.ai_generated ?? false,
-        })
-        .select('*, life_areas(id, name, color, icon)')
-        .single()
+      const row = {
+        user_id:            user.id,
+        title:              data.title,
+        description:        data.description ?? null,
+        status:             data.status ?? 'todo',
+        priority:           data.priority ?? 'medium',
+        due_date:           data.due_date ?? null,
+        scheduled_at:       data.scheduled_at ?? null,
+        life_area_id:       data.life_area_id ?? null,
+        project_id:         data.project_id ?? null,
+        parent_task_id:     data.parent_task_id ?? null,
+        tags:               data.tags ?? [],
+        recurrence:         data.recurrence ?? null,
+        estimated_minutes:  data.estimated_minutes ?? null,
+        ai_generated:       data.ai_generated ?? false,
+      }
 
-      if (error) throw error
+      // Both attempts write the same task; only the folder is given up, on a
+      // database where the projects migration has not run. A PostgREST insert
+      // naming an unknown column fails before it writes anything, so the retry
+      // cannot leave two tasks behind.
+      const { data: task } = await withSchemaFallback({
+        preferred: () => supabase.from('tasks').insert(row).select(RETURN_SELECT).single(),
+        fallback:  () => {
+          const { project_id: _dropped, ...rest } = row
+          return supabase.from('tasks').insert(rest).select(RETURN_SELECT).single()
+        },
+      })
+
       return task
     },
     onSuccess: () => {
-      qc.invalidateQueries({ queryKey: taskKeys.all })
+      invalidateTaskWrites(qc)
       toast.success(`Task created`)
     },
     onError: (err) => toast.error(`Failed to create task: ${err.message}`),
@@ -130,7 +170,7 @@ export function useTasks(filters) {
       if (ctx?.prev) rollbackAll(qc, ctx.prev)
       toast.error(`Failed to update task`)
     },
-    onSuccess: () => qc.invalidateQueries({ queryKey: taskKeys.all }),
+    onSuccess: () => invalidateTaskWrites(qc),
   })
 
   // ── Toggle done ─────────────────────────────────────────────────────────
@@ -158,7 +198,7 @@ export function useTasks(filters) {
     },
     onError: (_, __, ctx) => { if (ctx?.prev) rollbackAll(qc, ctx.prev) },
     onSuccess: (task) => {
-      qc.invalidateQueries({ queryKey: taskKeys.all })
+      invalidateTaskWrites(qc)
       if (task.status === 'done') toast.success('Task complete ✓')
     },
   })
@@ -180,7 +220,7 @@ export function useTasks(filters) {
     },
     onError: (_, __, ctx) => { if (ctx?.prev) rollbackAll(qc, ctx.prev) },
     onSuccess: () => {
-      qc.invalidateQueries({ queryKey: taskKeys.all })
+      invalidateTaskWrites(qc)
       toast.success('Task deleted')
     },
   })
@@ -213,7 +253,7 @@ export function useTasks(filters) {
       toast.error(`Could not update ${vars?.ids?.length ?? 0} tasks`)
     },
     onSuccess: (rows, vars) => {
-      qc.invalidateQueries({ queryKey: taskKeys.all })
+      invalidateTaskWrites(qc)
       const n = rows?.length ?? vars?.ids?.length ?? 0
       if (n > 0) toast.success(vars?.successMessage ?? `Updated ${n} task${n === 1 ? '' : 's'}`)
     },
@@ -242,7 +282,7 @@ export function useTasks(filters) {
       toast.error(`Could not delete ${ids?.length ?? 0} tasks`)
     },
     onSuccess: (n) => {
-      qc.invalidateQueries({ queryKey: taskKeys.all })
+      invalidateTaskWrites(qc)
       if (n > 0) toast.success(`Deleted ${n} task${n === 1 ? '' : 's'}`)
     },
   })
@@ -277,7 +317,7 @@ export function useTasks(filters) {
       return { prev }
     },
     onError: (_, __, ctx) => { if (ctx?.prev) rollbackAll(qc, ctx.prev) },
-    onSuccess: () => qc.invalidateQueries({ queryKey: taskKeys.all }),
+    onSuccess: () => invalidateTaskWrites(qc),
   })
 
   // ── Delay task (with reason) ────────────────────────────────────────────
@@ -301,7 +341,7 @@ export function useTasks(filters) {
     },
     onError: (_, __, ctx) => { if (ctx?.prev) rollbackAll(qc, ctx.prev) },
     onSuccess: () => {
-      qc.invalidateQueries({ queryKey: taskKeys.all })
+      invalidateTaskWrites(qc)
       toast.success('Task delayed')
     },
   })
@@ -344,7 +384,7 @@ export function useTasks(filters) {
             const ev = JSON.parse(line.slice(6))
             if (ev.type === 'text') full += ev.delta
           } catch {
-            // A keep-alive or partial SSE chunk; nothing to parse yet.
+            // A partial/malformed SSE line costs that one chunk, not the stream.
           }
         }
       }
@@ -370,7 +410,7 @@ export function useTasks(filters) {
       return subtasks.map((r) => r.data).filter(Boolean)
     },
     onSuccess: (subtasks) => {
-      qc.invalidateQueries({ queryKey: taskKeys.all })
+      invalidateTaskWrites(qc)
       toast.wise(`Created ${subtasks.length} subtasks with WISE`)
     },
     onError: (err) => toast.error(`AI breakdown failed: ${err.message}`),

@@ -9,6 +9,7 @@ import {
   PersonRounded, NotificationsRounded, PaletteRounded,
   SecurityRounded, AutoAwesomeRounded, LogoutRounded,
   CameraAltRounded, DeleteForeverRounded, CreditCardRounded,
+  CategoryRounded,
 } from '@mui/icons-material'
 import { tokens } from '@/theme'
 import { useProfile, useNotificationPrefs } from '@/hooks/useProfile'
@@ -19,6 +20,7 @@ import { useStaggerAnimation } from '@/lib/entrance'
 import BillingPanel from '@/components/billing/BillingPanel'
 import { ThemeModeSelect } from '@/components/common/ThemeToggle'
 import ConfirmDialog from '@/components/common/ConfirmDialog'
+import LifeAreaManager from '@/components/settings/LifeAreaManager'
 
 const TIMEZONES = [
   'America/New_York', 'America/Chicago', 'America/Denver', 'America/Los_Angeles',
@@ -133,6 +135,11 @@ export default function SettingsPage() {
       {/* ── Appearance ─────────────────────────────────────────────────────── */}
       <SettingsSection icon={PaletteRounded} title="Appearance">
         <ThemeModeSelect />
+      </SettingsSection>
+
+      {/* ── Life areas ─────────────────────────────────────────────────────── */}
+      <SettingsSection icon={CategoryRounded} title="Life areas">
+        <LifeAreaManager />
       </SettingsSection>
 
       {/* ── Profile ────────────────────────────────────────────────────────── */}

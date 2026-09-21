@@ -1,0 +1,162 @@
+// supabase/functions/_shared/folder.ts
+//
+// Turning a folder somebody said out loud into a folder id.
+//
+// "Put that under the kitchen remodel" has to land in the one folder they
+// meant. Three ways that goes wrong, and all three are handled here rather
+// than in the tool:
+//
+//   - the name matches nothing, and the task is filed nowhere while the
+//     assistant reports that it filed it;
+//   - the name matches two folders, and it picks whichever Postgres returned
+//     first;
+//   - the name matches an archived folder, and the task disappears into work
+//     that finished last year.
+//
+// Out here rather than inside chat/index.ts so it can be tested without a
+// database, exactly like _shared/taskLink.ts.
+
+export interface FolderMatch {
+  projectId: string | null
+  name: string | null
+  /** Set instead of the others when the name could not be resolved. */
+  error?: string
+}
+
+/**
+ * Escape a string for use inside a LIKE/ILIKE pattern.
+ *
+ * `%` and `_` are wildcards, so a folder literally called "50% week" would
+ * otherwise match almost everything. Backslash first, or it escapes the
+ * escapes that follow.
+ */
+export function escapeLike(value: string): string {
+  return value
+    .replace(/\\/g, '\\\\')
+    .replace(/[%_]/g, (c) => `\\${c}`)
+    // PostgREST rewrites `*` to `%` in a like/ilike value before it reaches
+    // SQL, and there is no escape for it at that layer. So a folder name
+    // containing an asterisk cannot be searched for literally; the nearest
+    // honest thing is a single-character wildcard, and the exact-name check
+    // in the caller decides what actually matches.
+    .replace(/\*/g, '_')
+}
+
+/** Fold to something comparable: case and outer whitespace do not count. */
+function normalise(value: string): string {
+  return value.trim().toLowerCase()
+}
+
+/**
+ * Is there already a folder with exactly this name?
+ *
+ * Separate from resolveFolder because they answer different questions.
+ * resolveFolder is deliberately forgiving — "kitchen" should find "Kitchen
+ * remodel" — and that is exactly wrong for deciding whether to create one:
+ * somebody with "Product launch" asking for a folder called "Launch" would be
+ * told they already have it, and every task meant for the new folder would go
+ * into the old one.
+ */
+export async function findFolderByExactName(supabaseClient: any, name: string): Promise<FolderMatch> {
+  const wanted = normalise(name)
+  if (!wanted) return { projectId: null, name: null }
+
+  const { data, error } = await supabaseClient
+    .from('projects')
+    .select('id, name, status')
+    .eq('status', 'active')
+    .ilike('name', escapeLike(wanted))
+    .limit(5)
+
+  if (error) return { projectId: null, name: null, error: 'Folders are not set up on this account yet.' }
+
+  const hit = ((data ?? []) as Array<{ id: string; name: string }>)
+    .find((r) => normalise(r.name) === wanted)
+
+  return hit ? { projectId: hit.id, name: hit.name } : { projectId: null, name: null }
+}
+
+/**
+ * Resolve a folder name against this user's folders.
+ *
+ * Exact match beats partial, always. Someone with "Launch" and "Launch prep"
+ * who says "Launch" means "Launch", and a contains-match would call that
+ * ambiguous and refuse — which is a worse answer than the obvious one.
+ *
+ * Active folders are searched first. An archived folder is only ever used
+ * when nothing active matches at all, and then it is reported rather than
+ * used, because filing new work into finished work is almost never meant.
+ */
+export async function resolveFolder(supabaseClient: any, name: unknown): Promise<FolderMatch> {
+  if (name == null || name === '') return { projectId: null, name: null }
+  if (typeof name !== 'string' || !name.trim()) {
+    return { projectId: null, name: null, error: 'A folder name has to be text.' }
+  }
+
+  const wanted = normalise(name)
+
+  const { data, error } = await supabaseClient
+    .from('projects')
+    .select('id, name, status')
+    .ilike('name', `%${escapeLike(wanted)}%`)
+    // 'active' sorts before 'archived', so the rows that matter arrive first
+    // and the limit cannot fill itself with finished work and then report an
+    // active folder as archived.
+    .order('status', { ascending: true })
+    .limit(50)
+
+  if (error) {
+    // The most likely cause by far is a database where the projects migration
+    // has not run. Say something a person can act on rather than passing the
+    // SQLSTATE through to the chat.
+    return { projectId: null, name: null, error: 'Folders are not set up on this account yet.' }
+  }
+
+  // Filtered again here, against the same rule the caller cares about.
+  //
+  // The database query is a convenience, not the authority: its pattern has
+  // been escaped, but `*` cannot be escaped at the PostgREST layer at all and
+  // a broadened pattern would otherwise hand back folders the person did not
+  // name — with a single folder on the account, the "only one match" branch
+  // would then file their task into it.
+  const rows = ((data ?? []) as Array<{ id: string; name: string; status: string }>)
+    .filter((r) => normalise(r.name).includes(wanted))
+
+  const active = rows.filter((r) => r.status !== 'archived')
+
+  const pick = (candidates: typeof rows): FolderMatch | null => {
+    if (candidates.length === 0) return null
+
+    const exact = candidates.filter((r) => normalise(r.name) === wanted)
+    if (exact.length === 1) return { projectId: exact[0].id, name: exact[0].name }
+
+    if (candidates.length === 1) return { projectId: candidates[0].id, name: candidates[0].name }
+
+    return {
+      projectId: null,
+      name: null,
+      error: `"${name}" matches more than one folder: ${
+        candidates.slice(0, 5).map((r) => `"${r.name}"`).join(', ')
+      }. Which one?`,
+    }
+  }
+
+  const fromActive = pick(active)
+  if (fromActive) return fromActive
+
+  // Nothing active. If it names an archived one, say so plainly — the fix is
+  // to restore it or pick another, and neither is a decision to make silently.
+  if (rows.length > 0) {
+    return {
+      projectId: null,
+      name: null,
+      error: `"${rows[0].name}" is archived. Restore it first, or choose another folder.`,
+    }
+  }
+
+  return {
+    projectId: null,
+    name: null,
+    error: `No folder called "${name}". Create it first if you want one.`,
+  }
+}

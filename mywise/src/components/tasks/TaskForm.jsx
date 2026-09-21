@@ -13,6 +13,7 @@ import { tokens } from '@/theme'
 // own colours. This form used to carry a hardcoded array of six NAMES, which
 // could not be saved: the column is a foreign key to life_areas.
 import { useLifeAreas } from '@/hooks/useLifeAreas'
+import { useProjects } from '@/hooks/useProjects'
 
 const PRIORITIES = [
   { value: 'low',    label: 'Low',    color: tokens.text.muted      },
@@ -36,8 +37,9 @@ function toDatetimeLocal(iso) {
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`
 }
 
-export default function TaskForm({ task, onSave, onCancel, loading }) {
+export default function TaskForm({ task, defaults, onSave, onCancel, loading }) {
   const { lifeAreas } = useLifeAreas()
+  const { projects } = useProjects()
 
   const [form, setForm] = useState({
     title:             task?.title             ?? '',
@@ -47,6 +49,10 @@ export default function TaskForm({ task, onSave, onCancel, loading }) {
     due_date:          task?.due_date          ?? '',
     scheduled_at:      toDatetimeLocal(task?.scheduled_at) ?? '',
     life_area_id:      task?.life_area_id      ?? '',
+    // `defaults` is how "new task while looking at a folder" lands in that
+    // folder. It applies to creation only — an existing task's own folder is
+    // never overridden by whatever the page happens to be filtered to.
+    project_id:        task?.project_id        ?? (task ? '' : defaults?.project_id ?? ''),
     estimated_minutes: task?.estimated_minutes ?? '',
     tags:              task?.tags              ?? [],
     tagInput:          '',
@@ -77,6 +83,7 @@ export default function TaskForm({ task, onSave, onCancel, loading }) {
       // them and were then dropped on save. Nothing errored; the task simply
       // arrived with no life area, every time.
       life_area_id:      form.life_area_id || null,
+      project_id:        form.project_id || null,
     })
   }
 
@@ -183,6 +190,36 @@ export default function TaskForm({ task, onSave, onCancel, loading }) {
         inputProps={{ min: 0, step: 15 }}
         sx={{ maxWidth: 180 }}
       />
+
+      {/* Folder — only shown once there is one to file into. An empty
+          section here would just be a question with no answers. */}
+      {projects.length > 0 && (
+        <Box>
+          <Typography sx={{ fontSize: '0.78rem', color: tokens.text.muted, mb: 1, fontWeight: 600, textTransform: 'uppercase', letterSpacing: '0.06em' }}>
+            Folder
+          </Typography>
+          <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 0.75 }}>
+            {projects.map((p) => {
+              const on = form.project_id === p.id
+              return (
+                <Chip
+                  key={p.id}
+                  label={`${p.icon ?? '📁'} ${p.name}`}
+                  size="small"
+                  onClick={() => set('project_id', on ? '' : p.id)}
+                  sx={{
+                    cursor: 'pointer',
+                    bgcolor: on ? alpha(p.color || tokens.gold[400], 0.15) : tokens.bg.overlay,
+                    border: `1px solid ${on ? alpha(p.color || tokens.gold[400], 0.4) : tokens.border.default}`,
+                    color: on ? (p.color || tokens.gold[400]) : tokens.text.secondary,
+                    fontWeight: on ? 600 : 400,
+                  }}
+                />
+              )
+            })}
+          </Box>
+        </Box>
+      )}
 
       {/* Life area */}
       <Box>

@@ -43,6 +43,7 @@ const JourneyPage      = lazy(() => import('@/pages/Journey'))
 const SharedPathPage   = lazy(() => import('@/pages/SharedPath'))
 const AdminPage        = lazy(() => import('@/pages/Admin'))
 const PlansPage        = lazy(() => import('@/pages/Plans'))
+const HandbookPage     = lazy(() => import('@/pages/Handbook'))
 
 /**
  * The gap while a page's code arrives.
@@ -100,6 +101,9 @@ export const router = createBrowserRouter([
       // Reachable any time, not only at signup — every Upgrade button in the
       // app should land here rather than throwing someone straight at Stripe.
       { path: 'plans', element: page(PlansPage) },
+      // The manual. Lazy like every other page, so its content only downloads
+      // for someone who opens it.
+      { path: 'handbook', element: page(HandbookPage) },
       // Rendering is gated by useIsAdmin(); the admin edge function re-checks
       // is_admin() server-side on every action.
       { path: 'admin', element: page(AdminPage) },

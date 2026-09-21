@@ -1,4 +1,5 @@
-import { useLocation, useNavigate } from 'react-router-dom'
+import { Fragment } from 'react'
+import { useLocation, useNavigate, useSearchParams } from 'react-router-dom'
 import {
   Box, List, ListItemButton, ListItemIcon,
   ListItemText, Typography, Divider, Avatar, Tooltip,
@@ -12,13 +13,20 @@ import {
   PowerRounded, SettingsRounded,
   ChevronLeftRounded, ChevronRightRounded, LightbulbRounded,
   PsychologyRounded, ShieldRounded,
-  WorkspacePremiumRounded,
+  WorkspacePremiumRounded, MenuBookRounded,
+  AddRounded,
 } from '@mui/icons-material'
 import { motion, AnimatePresence } from 'framer-motion'
 import { useAuthStore } from '@/store/auth'
 import { useUIStore } from '@/store/ui'
 import { useIsAdmin } from '@/hooks/useBilling'
+import { useProjects } from '@/hooks/useProjects'
 import { tokens } from '@/theme'
+
+// How many folders the sidebar will show before it stops and offers the rest
+// on the Tasks page. Somebody with thirty folders has a scrolling sidebar and
+// no navigation; the cap keeps this a shortcut rather than a second app.
+const MAX_SIDEBAR_FOLDERS = 8
 
 const NAV_ITEMS = [
   {
@@ -59,6 +67,7 @@ const NAV_ITEMS = [
     items: [
       { label: 'Integrations', icon: PowerRounded, path: '/integrations', key: 'integrations' },
       { label: 'Plans & billing', icon: WorkspacePremiumRounded, path: '/plans', key: 'plans' },
+      { label: 'Handbook', icon: MenuBookRounded, path: '/handbook', key: 'handbook' },
       { label: 'Settings', icon: SettingsRounded, path: '/settings', key: 'settings' },
       // Hidden unless the signed-in user is in admin_users. This only hides the
       // link — the admin edge function re-checks is_admin() on every action.
@@ -69,6 +78,120 @@ const NAV_ITEMS = [
 
 const SIDEBAR_WIDTH = 220
 const SIDEBAR_COLLAPSED_WIDTH = 64
+
+/**
+ * The folders, indented under Tasks.
+ *
+ * Every entry is a link to /tasks?project=<id> rather than a route of its
+ * own. A folder is a view of the task list, not a different page, and giving
+ * it a URL of its own would mean a second copy of the whole list screen that
+ * has to be kept in step with the first.
+ *
+ * Nothing renders at all when there are no folders — an empty heading with a
+ * lone "+" under Tasks is clutter for the majority who never make one. The
+ * way to make the first folder is on the Tasks page itself, where the tasks
+ * that want filing are already in front of you.
+ */
+function FolderLinks({ collapsed, navigate }) {
+  const [searchParams] = useSearchParams()
+  const location = useLocation()
+  const { projects, progressById } = useProjects()
+
+  if (collapsed || projects.length === 0) return null
+
+  const activeId = location.pathname.startsWith('/tasks')
+    ? searchParams.get('project')
+    : null
+  const shown = projects.slice(0, MAX_SIDEBAR_FOLDERS)
+  const hidden = projects.length - shown.length
+
+  return (
+    <List dense disablePadding sx={{ ml: 1.5, mb: 0.25 }}>
+      {shown.map((p) => {
+        const on = p.id === activeId
+        const open = progressById?.get(p.id)?.open ?? 0
+        return (
+          <ListItemButton
+            key={p.id}
+            onClick={() => navigate(`/tasks?project=${p.id}`)}
+            selected={on}
+            sx={{
+              borderRadius: '7px', px: 1, py: 0.4, mb: 0.1, minHeight: 28,
+              '&.Mui-selected': {
+                background: alpha(p.color || tokens.gold[400], 0.12),
+                '& .folder-text': { color: tokens.text.primary, fontWeight: 600 },
+              },
+            }}
+          >
+            <Box component="span" sx={{ fontSize: '0.8rem', mr: 0.9, flexShrink: 0 }}>
+              {p.icon ?? '\uD83D\uDCC1'}
+            </Box>
+            <ListItemText
+              primary={p.name}
+              className="folder-text"
+              primaryTypographyProps={{
+                fontSize: '0.78rem',
+                color: on ? tokens.text.primary : tokens.text.muted,
+                whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis',
+              }}
+              sx={{ my: 0, minWidth: 0 }}
+            />
+            {/* Only when there is something left to do. A "0" beside every
+                finished folder is a row of noughts you learn to ignore. */}
+            {open > 0 && (
+              <Typography sx={{
+                fontSize: '0.67rem', color: tokens.text.muted, ml: 0.5,
+                flexShrink: 0, fontVariantNumeric: 'tabular-nums',
+              }}>
+                {open}
+              </Typography>
+            )}
+          </ListItemButton>
+        )
+      })}
+
+      {hidden > 0 && (
+        <ListItemButton
+          onClick={() => navigate('/tasks')}
+          sx={{ borderRadius: '7px', px: 1, py: 0.4, minHeight: 26 }}
+        >
+          <ListItemText
+            primary={`${hidden} more\u2026`}
+            primaryTypographyProps={{ fontSize: '0.74rem', color: tokens.text.muted }}
+            sx={{ my: 0, ml: 2.6 }}
+          />
+        </ListItemButton>
+      )}
+
+      {/* Quieter than the folders above it, but never faded out and revealed
+          on hover — there is no hover on a phone, and this would be the only
+          way to make a folder from the sidebar. */}
+      <ListItemButton
+        // Keeps ?project= if it is there. Navigating to a bare
+        // '/tasks?new-folder=1' drops it, and since the URL is what decides
+        // the folder filter, opening the create drawer would silently reset
+        // the list behind it to every task.
+        onClick={() => {
+          const next = new URLSearchParams(searchParams)
+          next.set('new-folder', '1')
+          navigate(`/tasks?${next}`)
+        }}
+        sx={{
+          borderRadius: '7px', px: 1, py: 0.4, minHeight: 26,
+          '&:hover .new-folder-text': { color: tokens.text.secondary },
+        }}
+      >
+        <AddRounded sx={{ fontSize: 14, mr: 0.9, color: tokens.text.muted, flexShrink: 0 }} />
+        <ListItemText
+          primary="New folder"
+          className="new-folder-text"
+          primaryTypographyProps={{ fontSize: '0.74rem', color: tokens.text.muted }}
+          sx={{ my: 0 }}
+        />
+      </ListItemButton>
+    </List>
+  )
+}
 
 export default function Sidebar() {
   const location = useLocation()
@@ -294,12 +417,22 @@ export default function Sidebar() {
                     </ListItemButton>
                   )
 
-                  return collapsed ? (
+                  const entry = collapsed ? (
                     <Tooltip key={item.key} title={item.label} placement="right">
                       {button}
                     </Tooltip>
                   ) : (
                     button
+                  )
+
+                  // Folders hang off Tasks, so they are rendered here rather
+                  // than as their own nav group — they belong to that item.
+                  if (item.key !== 'tasks') return entry
+                  return (
+                    <Fragment key={item.key}>
+                      {entry}
+                      <FolderLinks collapsed={collapsed} navigate={navigate} />
+                    </Fragment>
                   )
                 })}
               </List>

@@ -22,11 +22,28 @@ export const taskFiltersAtom  = atom({
   status:     null,
   priority:   null,
   lifeArea:   null,
+  // A folder id. Set by the sidebar, by the folder strip, and by ?project= in
+  // the URL, which is what makes a folder link shareable and bookmarkable.
+  project:    null,
+  // A tag string. Filtered in the browser rather than the query — tags is a
+  // TEXT[] and PostgREST array containment needs hand-escaped user input.
+  tag:        null,
   search:     '',
 })
 
+/** How the list is split into sections. See lib/grouping.js. */
+export const taskGroupByAtom = atom('none')
+
 // ─── Derived: filtered task count ────────────────────────────────────────────
+// Grouping is deliberately NOT counted. It changes how the list is arranged,
+// not what is in it, and a Clear button that silently un-groups the page is a
+// Clear button people stop pressing.
 export const activeFilterCountAtom = atom((get) => {
   const f = get(taskFiltersAtom)
-  return [f.status, f.priority, f.lifeArea, f.search].filter(Boolean).length
+  return [f.status, f.priority, f.lifeArea, f.project, f.tag, f.search].filter(Boolean).length
+})
+
+/** Every filter off. One definition, so Clear can never miss a new one. */
+export const NO_TASK_FILTERS = Object.freeze({
+  status: null, priority: null, lifeArea: null, project: null, tag: null, search: '',
 })

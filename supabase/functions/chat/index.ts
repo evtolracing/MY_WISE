@@ -26,6 +26,9 @@ import { insertWithOptional, updateWithOptional } from '../_shared/schemaFallbac
 // Turns "under my Ship the beta milestone" into the ids that make a task
 // count towards a goal. Out here so it can be tested without a Deno runtime.
 import { resolveTaskLink } from '../_shared/taskLink.ts'
+// Turning a folder somebody named out loud into a folder id, refusing rather
+// than guessing when the name is ambiguous, archived or unknown.
+import { resolveFolder, findFolderByExactName } from '../_shared/folder.ts'
 // Destroying things, and moving a lot of things at once, ask first. See the
 // module for why the confirmation is a sentence rather than a modal.
 import { CONFIRMED_PROPERTY, requireConfirmation, plural } from '../_shared/confirmation.ts'
@@ -58,8 +61,45 @@ const WISE_TOOLS = [
         // both, the milestone wins and its goal is filled in automatically.
         goal_name:       { type: 'string', description: 'Attach this task to a goal, by name or partial name. Use when the task is work towards something they are already tracking.' },
         milestone_title: { type: 'string', description: 'Attach this task to a specific milestone, by title or partial title. When every task under a milestone is done, the milestone completes itself and the goal advances.' },
+        folder:          { type: 'string', description: 'File this task in one of their existing folders, by name. A folder is a finite piece of work like "Kitchen remodel" — different from life_area, which is a permanent part of their life. Only use a folder they already have; call list_folders if you are not sure.' },
       },
       required: ['title'],
+    },
+  },
+  {
+    name: 'list_folders',
+    description: 'List the user\'s folders — their finite pieces of work, like "Kitchen remodel" or "Q4 launch" — with how much is open in each. Use before filing a task into a folder if you are not sure what exists, and when they ask what they are working on.',
+    input_schema: {
+      type: 'object',
+      properties: {
+        include_archived: { type: 'boolean', description: 'Also list folders they have finished and archived. Default false.' },
+      },
+    },
+  },
+  {
+    name: 'create_folder',
+    description: 'Create a new folder for a finite piece of work. Use ONLY when the user asks for one, or when they are clearly starting something with several tasks in it and have agreed to it. Do not create a folder for a single task — a folder holding one thing is worse than no folder.',
+    input_schema: {
+      type: 'object',
+      properties: {
+        name:        { type: 'string', description: 'What the work is called, e.g. "Kitchen remodel"' },
+        description: { type: 'string', description: 'One line on what it is for' },
+        life_area:   { type: 'string', description: 'The permanent part of life this sits in, by name — Work, Family, Health and so on' },
+        target_date: { type: 'string', description: 'When it should be finished, YYYY-MM-DD' },
+      },
+      required: ['name'],
+    },
+  },
+  {
+    name: 'move_tasks_to_folder',
+    description: 'File existing tasks into a folder, or take them out of one. Use when the user asks to tidy or organise tasks they already have.',
+    input_schema: {
+      type: 'object',
+      properties: {
+        task_titles: { type: 'array', items: { type: 'string' }, description: 'The tasks to move, by title or partial title. Each must match exactly one task.' },
+        folder:      { type: 'string', description: 'The folder to move them into, by name. Pass an empty string ("") — explicitly, never just omit this — to take them OUT of whatever folder they are in.' },
+      },
+      required: ['task_titles'],
     },
   },
   {
@@ -762,6 +802,30 @@ that gap is one of the more useful things you do.
 - Breaking down a whole goal at once is a lot of tasks. Do the nearest
   milestone properly and offer the rest, rather than creating thirty things.
 
+## Folders and life areas are not the same thing
+
+Two ways to file a task, and mixing them up makes both useless.
+
+- A **life area** is a permanent part of their life: Work, Health, Family. It
+  never finishes. Goals, habits and their time analytics are split by these,
+  and there are only ever a handful. Pass it as **life_area**.
+- A **folder** is one finite piece of work: "Kitchen remodel", "Q4 launch",
+  "Dad's 70th". It has an end. Pass it as **folder**, and only ever a folder
+  they already have — call **list_folders** if you are not sure what exists.
+
+A task can have both. "Get three quotes" is Family, in the Kitchen remodel.
+
+- Only use a folder name they actually have. If the name they said does not
+  match one, say so and offer to make it; do not file the task somewhere
+  approximate and do not invent a folder to hold it.
+- **create_folder** when they ask for one, or when they are starting something
+  with several tasks in it and have said yes. Never for a single task — a
+  folder holding one thing is more work than no folder.
+- When they ask you to tidy up tasks they already have, that is
+  **move_tasks_to_folder**, not creating new ones.
+- Do not offer to reorganise work they have not mentioned. Somebody asking
+  where to put one task has not asked you to audit the other forty.
+
 ## CRITICAL: Rescheduling vs Creating — READ THIS CAREFULLY
 - NEVER use create_task to reschedule, move, or modify existing tasks. That creates DUPLICATES which is a critical bug.
 - When the user says "reschedule", "move", "push", "change time", "set to Thursday", "start again Thursday", "schedule Mon-Fri 9-3", etc. — that means UPDATE existing tasks, NEVER CREATE new ones.
@@ -931,6 +995,14 @@ async function executeTool(toolName, toolInput, supabaseClient, userId, session 
       const link = await resolveTaskLink(supabaseClient, toolInput)
       if (link.error) return { success: false, error: link.error }
 
+      // ── Which folder ──
+      // Same reasoning as the goal link, and resolved at the same point: a
+      // folder name that matches nothing, matches two, or names archived work
+      // refuses HERE, before anything is written. Filing the task nowhere and
+      // reporting that it was filed is the failure worth preventing.
+      const folder = await resolveFolder(supabaseClient, toolInput.folder)
+      if (folder.error) return { success: false, error: folder.error }
+
       // ── DUPLICATE GUARD: fetch ALL user tasks and do fuzzy matching ──
       const { data: allTasks } = await supabaseClient
         .from('tasks')
@@ -982,11 +1054,12 @@ async function executeTool(toolName, toolInput, supabaseClient, userId, session 
         // when that task already exists loose is a request to connect it.
         if (link.milestoneId)       updateFields.milestone_id = link.milestoneId
         if (link.goalId)            updateFields.goal_id = link.goalId
+        if (folder.projectId)       updateFields.project_id = folder.projectId
 
         const { data, error, degraded } = await updateWithOptional(
           () => supabaseClient.from('tasks'),
           updateFields,
-          ['milestone_id', 'goal_id'],
+          ['milestone_id', 'goal_id', 'project_id'],
           (q) => q.eq('id', match.id),
         )
 
@@ -995,6 +1068,14 @@ async function executeTool(toolName, toolInput, supabaseClient, userId, session 
         if (link.label && !degraded.length) msg += `, now under ${link.label}`
         if (link.label && degraded.length) {
           msg += '. It could not be linked to the goal — that part of the database has not been updated yet.'
+        }
+        // The folder needs saying on this path too. Without it the model has
+        // nothing contradicting its own assumption and tells them the task is
+        // in a folder it never reached — the insert branch below guards
+        // exactly this, and this branch used to not.
+        if (folder.name && !degraded.includes('project_id')) msg += `, in ${folder.name}`
+        if (folder.name && degraded.includes('project_id')) {
+          msg += '. It could not be put in that folder — that part of the database has not been updated yet.'
         }
         return { success: true, task: data, message: msg }
       }
@@ -1020,8 +1101,11 @@ async function executeTool(toolName, toolInput, supabaseClient, userId, session 
           milestone_id: link.milestoneId,
           goal_id:      link.goalId,
           origin:       'wise_chat',
+          // Same treatment, one migration later: 20260920030000 adds this,
+          // and a task in no folder beats no task at all.
+          project_id:   folder.projectId,
         },
-        ['milestone_id', 'goal_id', 'origin'],
+        ['milestone_id', 'goal_id', 'origin', 'project_id'],
       )
 
       if (error) return { success: false, error: error.message }
@@ -1031,6 +1115,12 @@ async function executeTool(toolName, toolInput, supabaseClient, userId, session 
 
       let message = `Created task: "${newTitle}"`
       if (link.label && !degraded.length) message += ` under ${link.label}`
+      // Said only when the column actually took. Claiming a folder that was
+      // dropped by the fallback is the same lie as claiming a goal link.
+      if (folder.name && !degraded.includes('project_id')) message += ` in ${folder.name}`
+      if (folder.name && degraded.includes('project_id')) {
+        message += '. It could not be put in that folder — that part of the database has not been updated yet.'
+      }
       // Only worth saying when a link was actually asked for. `origin` is
       // written on every task and is also in the pending migration, so on an
       // un-migrated database `degraded` is non-empty for an ordinary task
@@ -1042,6 +1132,211 @@ async function executeTool(toolName, toolInput, supabaseClient, userId, session 
         message += '. It could not be linked to the goal yet — that part of the database has not been updated.'
       }
       return { success: true, task: data, message }
+    }
+
+    // ── Folders ──────────────────────────────────────────────────────────
+    case 'list_folders': {
+      let q = supabaseClient
+        .from('projects')
+        .select('id, name, description, status, target_date, life_areas(name)')
+        .order('sort_order', { ascending: true })
+
+      if (!toolInput.include_archived) q = q.eq('status', 'active')
+
+      const { data: folders, error } = await q.limit(50)
+      if (error) {
+        return { success: false, error: 'Folders are not set up on this account yet.' }
+      }
+      if (!folders?.length) {
+        // Not an error. "You have no folders" is a real answer, and the model
+        // needs to hear it as one so it offers to make the first rather than
+        // reporting a fault.
+        return {
+          success: true,
+          folders: [],
+          message: 'They have no folders yet. A folder holds one finite piece of work — a trip, a remodel, a launch.',
+        }
+      }
+
+      // One query for every count rather than one per folder.
+      const { data: counts } = await supabaseClient
+        .from('project_progress')
+        .select('project_id, total, open, overdue')
+
+      // Typed explicitly: inferred from the destructured tuple the value
+      // comes out as `{}`, and `.open` on that does not compile.
+      const byId = new Map<string, { open: number; total: number }>(
+        (counts ?? []).map((c: any) => [c.project_id as string, c]),
+      )
+
+      return {
+        success: true,
+        folders: folders.map((f: any) => ({
+          name:        f.name,
+          description: f.description ?? undefined,
+          life_area:   f.life_areas?.name ?? undefined,
+          target_date: f.target_date ?? undefined,
+          archived:    f.status === 'archived' ? true : undefined,
+          open:        byId.get(f.id)?.open ?? 0,
+          total:       byId.get(f.id)?.total ?? 0,
+        })),
+      }
+    }
+
+    case 'create_folder': {
+      const folderName = typeof toolInput.name === 'string' ? toolInput.name.trim() : ''
+      if (!folderName) return { success: false, error: 'A folder needs a name. Call this again with one.' }
+
+      // An existing folder by that name is not a failure to report — it is
+      // the folder they meant. Creating "Kitchen remodel 2" beside it is how
+      // a folder list turns into rubbish.
+      //
+      // EXACT name, not resolveFolder. That one matches fragments on purpose
+      // — "kitchen" finds "Kitchen remodel" — which is right for filing a
+      // task and badly wrong here: somebody with "Product launch" asking for
+      // a folder called "Launch" would be told they already have it, and
+      // every task meant for the new folder would land in the old one.
+      const existing = await findFolderByExactName(supabaseClient, folderName)
+      if (existing.error) return { success: false, error: existing.error }
+      if (existing.projectId) {
+        return {
+          success: true,
+          created: false,
+          folder: existing.name,
+          message: `They already have a folder called "${existing.name}". Use that one.`,
+        }
+      }
+
+      let folderAreaId = null
+      if (toolInput.life_area) {
+        const { data: areas } = await supabaseClient
+          .from('life_areas')
+          .select('id')
+          .ilike('name', `%${toolInput.life_area}%`)
+          .limit(1)
+        if (areas?.length) folderAreaId = areas[0].id
+      }
+
+      const { data: made, error } = await supabaseClient
+        .from('projects')
+        .insert({
+          user_id:      userId,
+          name:         folderName,
+          description:  toolInput.description || null,
+          life_area_id: folderAreaId,
+          target_date:  isRealDate(toolInput.target_date) ? toolInput.target_date : null,
+        })
+        .select('id, name')
+        .single()
+
+      if (error) {
+        // 23505 is the unique index on an active folder name. It can still
+        // happen despite the check above — two calls in one turn, or a name
+        // differing only in case from one the search did not surface.
+        if (error.code === '23505') {
+          return { success: false, error: `They already have a folder called "${folderName}".` }
+        }
+        if (error.code === '42P01' || error.code === 'PGRST205') {
+          return { success: false, error: 'Folders are not set up on this account yet.' }
+        }
+        return { success: false, error: error.message }
+      }
+
+      return {
+        success: true,
+        created: true,
+        folder: made.name,
+        message: `Created the folder "${made.name}". It is empty — put the tasks in it next.`,
+      }
+    }
+
+    case 'move_tasks_to_folder': {
+      const titles = Array.isArray(toolInput.task_titles)
+        ? toolInput.task_titles.filter((t: any) => typeof t === 'string' && t.trim())
+        : []
+      if (!titles.length) {
+        return { success: false, error: 'Name at least one task to move.' }
+      }
+
+      // Taking tasks OUT of a folder has to be ASKED for, not inferred from
+      // a missing argument.
+      //
+      // `folder` is optional in the schema, and a model that means to move
+      // something and simply omits it produces valid output. Treating absence
+      // as "remove from folder" would then quietly un-file a batch of tasks —
+      // a bulk write, with no confirmation gate and no undo anywhere in this
+      // app. So an explicit empty value means remove; nothing at all is a
+      // question.
+      const said = Object.prototype.hasOwnProperty.call(toolInput ?? {}, 'folder')
+      const wantsRemoval = said && (toolInput.folder === '' || toolInput.folder === null)
+      if (!said || (toolInput.folder == null && !wantsRemoval)) {
+        return {
+          success: false,
+          error: 'Which folder should these go in? Pass an empty folder if they should come out of the one they are in.',
+        }
+      }
+
+      const target = await resolveFolder(supabaseClient, wantsRemoval ? null : toolInput.folder)
+      if (target.error) return { success: false, error: target.error }
+
+      const { data: candidates, error: readError } = await supabaseClient
+        .from('tasks')
+        .select('id, title')
+        .eq('user_id', userId)
+        .neq('status', 'cancelled')
+      if (readError) return { success: false, error: readError.message }
+
+      // A Set: the model can repeat a title, and two different fragments can
+      // resolve to the same task. Counting the duplicates would report
+      // "Moved 2 tasks" over a single updated row.
+      const moved = new Set<string>()
+      const skipped: string[] = []
+
+      for (const title of titles) {
+        const wanted = title.trim().toLowerCase()
+        const hits = (candidates ?? []).filter((t: any) => {
+          const name = t.title.toLowerCase()
+          return name === wanted || name.includes(wanted)
+        })
+        // Exact wins over contains, for the same reason it does in
+        // _shared/folder.ts: "Email" alongside "Email the draft" is not
+        // ambiguous when they said "Email".
+        const exact = hits.filter((t: any) => t.title.toLowerCase() === wanted)
+        const chosen = exact.length === 1 ? exact[0] : (hits.length === 1 ? hits[0] : null)
+
+        if (!chosen) {
+          skipped.push(hits.length > 1 ? `"${title}" (matches ${hits.length} tasks)` : `"${title}" (no such task)`)
+          continue
+        }
+        moved.add(chosen.id)
+      }
+
+      if (!moved.size) {
+        return {
+          success: false,
+          error: `Nothing was moved: ${skipped.join(', ')}. Ask which they meant.`,
+        }
+      }
+
+      const { error: writeError } = await supabaseClient
+        .from('tasks')
+        .update({ project_id: target.projectId, updated_at: new Date().toISOString() })
+        .in('id', [...moved])
+
+      if (writeError) {
+        if (writeError.code === '42703' || writeError.code === 'PGRST204') {
+          return { success: false, error: 'Folders are not set up on this account yet.' }
+        }
+        return { success: false, error: writeError.message }
+      }
+
+      const where = target.name ? `into ${target.name}` : 'out of their folder'
+      return {
+        success: true,
+        moved: moved.size,
+        message: `Moved ${plural(moved.size, 'task')} ${where}.`
+          + (skipped.length ? ` Could not move ${skipped.join(', ')} — ask which they meant.` : ''),
+      }
     }
 
     case 'create_event': {
