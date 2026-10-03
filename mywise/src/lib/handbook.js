@@ -206,13 +206,32 @@ export const CHAPTERS = [
       {
         title: 'Putting tasks in',
         body: [
-          'Three ways, depending on what you are already doing:',
+          'Four ways, depending on what you are already doing:',
           '',
           '- **One task** — open it, or the `Edit` form, and pick a folder chip.',
           '- **Several at once** — tick the checkboxes in the list and use `Move to…` on the bar that floats up. `New folder…` is in that menu too: it makes the folder and files everything you ticked into it in one go, which is the quickest way to sort out tasks you already have. `Remove from folder` sits below it, and only appears when something you ticked is actually in one.',
           '- **Drag it** — pick a row up and drop it on a folder in the `Folders` row. The folder you are over grows and lights up. Drag a row that is part of a ticked selection and the whole selection comes with it; drag an unticked one and only it moves. While you are dragging, an `Out of any folder` target appears if what you are holding is in one.',
           '- **A new task while you are already in a folder** — `New Task` starts in that folder, so filing costs nothing.',
         ].join('\n'),
+      },
+      {
+        title: 'When WISE breaks a goal down',
+        body: [
+          'Ask WISE to break a goal or a milestone into tasks and it picks the folder too, from the folders you already have, with a line saying why. The choice sits at the top of the review sheet, above the tasks, and it applies to all of them.',
+          '',
+          'Everything about it is yours to change before you press `Add`:',
+          '',
+          '- **A different folder** — or `No folder`, if these are one-offs.',
+          '- **`New folder…`** — type a name and it is made when you press `Add`, not before. WISE suggests one itself when nothing you have fits, which is usually what happens the first time a goal turns into real work.',
+          '- **A section** — the parts of whichever folder is chosen, plus `New section…`.',
+          '',
+          'Nothing is created while you are reading. If you change the folder, WISE’s reasoning disappears, because it was an argument for the folder you just overruled.',
+        ].join('\n'),
+        note: {
+          tone: NOTE.good,
+          label: 'Changing the folder clears the section',
+          text: 'A section belongs to exactly one folder, so a section from the old folder would be refused. It is cleared rather than carried over — pick again from the new folder’s own sections.',
+        },
       },
       {
         title: 'Opening one',

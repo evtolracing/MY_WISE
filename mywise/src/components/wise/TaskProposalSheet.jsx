@@ -14,13 +14,20 @@
 import { useEffect, useMemo, useState } from 'react'
 import {
   Box, Typography, Button, TextField, Checkbox, IconButton, MenuItem,
-  Chip, CircularProgress,
+  Chip, alpha, CircularProgress,
 } from '@mui/material'
 import {
   DeleteOutlineRounded, AddRounded, AutoAwesomeRounded,
+  FolderOpenRounded, SegmentRounded,
 } from '@mui/icons-material'
 import { tokens } from '@/theme'
 import { WiseDrawer } from '@/components/common/WiseDrawer'
+import { useProjects } from '@/hooks/useProjects'
+import { useSections } from '@/hooks/useSections'
+import {
+  NEW, NONE, initialChoice, withFolder, withSection, choiceError, resolveChoice,
+  sameChoice,
+} from '@/lib/proposalFolder'
 
 const PRIORITIES = ['low', 'medium', 'high', 'urgent']
 
@@ -43,6 +50,122 @@ const withIds = (tasks) => (tasks ?? []).map((t) => ({
   estimated_minutes: t.estimated_minutes ?? null,
 }))
 
+/**
+ * Where these tasks are going.
+ *
+ * WISE picks a folder and says why; this is where that is shown and changed.
+ * It sits at the TOP of the sheet, above the tasks, because it applies to all
+ * of them — a control at the foot would read as belonging to the last row.
+ *
+ * "New folder…" is always offered, not only when WISE suggested one. Somebody
+ * breaking a goal into tasks is often doing it because the work has just
+ * become real enough to need a folder, and sending them to the Tasks page to
+ * make one first would lose the proposal.
+ */
+function FolderPicker({ choice, onChange, projects, sections, reason, ready }) {
+  const error = choiceError(choice)
+  const inFolder = choice.folder !== NONE && choice.folder !== NEW
+    ? sections.filter((s) => s.project_id === choice.folder)
+    : []
+
+  return (
+    <Box sx={{
+      p: 1.5, borderRadius: '10px',
+      border: `1px solid ${tokens.border.subtle}`,
+      background: alpha(tokens.gold[400], 0.05),
+      display: 'flex', flexDirection: 'column', gap: 1,
+    }}>
+      <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, flexWrap: 'wrap' }}>
+        <FolderOpenRounded sx={{ fontSize: 17, color: tokens.gold[400], flexShrink: 0 }} />
+
+        <TextField
+          select
+          size="small"
+          value={choice.folder}
+          disabled={!ready}
+          onChange={(e) => onChange(withFolder(choice, e.target.value))}
+          label="Folder"
+          InputLabelProps={{ shrink: true }}
+          sx={{ minWidth: 190, flex: 1 }}
+        >
+          <MenuItem value={NONE}>No folder</MenuItem>
+          {projects.map((p) => (
+            <MenuItem key={p.id} value={p.id}>
+              {(p.icon ?? '📁')} {p.name}
+            </MenuItem>
+          ))}
+          <MenuItem value={NEW}>New folder…</MenuItem>
+        </TextField>
+
+        {choice.folder === NEW && (
+          <TextField
+            size="small"
+            value={choice.folderName}
+            onChange={(e) => onChange({ ...choice, folderName: e.target.value })}
+            label="Name it"
+            placeholder="Kitchen remodel"
+            InputLabelProps={{ shrink: true }}
+            inputProps={{ maxLength: 60, 'aria-label': 'Name of the new folder' }}
+            sx={{ minWidth: 180, flex: 1 }}
+          />
+        )}
+      </Box>
+
+      {/* Sections only once there is a folder to have them. A folder that does
+          not exist yet has none, so all it can be offered is a new one. */}
+      {choice.folder !== NONE && (inFolder.length > 0 || choice.folder === NEW) && (
+        <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, flexWrap: 'wrap' }}>
+          <SegmentRounded sx={{ fontSize: 16, color: tokens.text.muted, flexShrink: 0 }} />
+
+          <TextField
+            select
+            size="small"
+            value={choice.section}
+            onChange={(e) => onChange(withSection(choice, e.target.value))}
+            label="Section"
+            InputLabelProps={{ shrink: true }}
+            sx={{ minWidth: 190, flex: 1 }}
+          >
+            <MenuItem value={NONE}>No section</MenuItem>
+            {inFolder.map((s) => (
+              <MenuItem key={s.id} value={s.id}>{s.name}</MenuItem>
+            ))}
+            <MenuItem value={NEW}>New section…</MenuItem>
+          </TextField>
+
+          {choice.section === NEW && (
+            <TextField
+              size="small"
+              value={choice.sectionName}
+              onChange={(e) => onChange({ ...choice, sectionName: e.target.value })}
+              label="Name it"
+              placeholder="Plumbing"
+              InputLabelProps={{ shrink: true }}
+              inputProps={{ maxLength: 60, 'aria-label': 'Name of the new section' }}
+              sx={{ minWidth: 180, flex: 1 }}
+            />
+          )}
+        </Box>
+      )}
+
+      {/* WISE's reasoning, in its own words. A suggestion nobody understands
+          is a suggestion nobody trusts — and this one is about to create a
+          folder in their sidebar. */}
+      {reason && !error && (
+        <Typography variant="caption" sx={{ color: tokens.text.muted, lineHeight: 1.4 }}>
+          {reason}
+        </Typography>
+      )}
+
+      {error && (
+        <Typography variant="caption" sx={{ color: tokens.status.error }}>
+          {error}
+        </Typography>
+      )}
+    </Box>
+  )
+}
+
 export default function TaskProposalSheet({
   open,
   proposal,          // { title, summary, tasks[], goal_id, milestone_id, suggestion_id?, origin }
@@ -51,6 +174,16 @@ export default function TaskProposalSheet({
   applying = false,
 }) {
   const [rows, setRows] = useState([])
+  const [choice, setChoice] = useState(
+    { folder: NONE, folderName: '', section: NONE, sectionName: '' },
+  )
+  // What WISE chose, kept beside what the choice is now, so its reasoning can
+  // be taken down the moment the person overrules it.
+  const [suggested, setSuggested] = useState(null)
+
+  const { projects, isLoading: foldersLoading } = useProjects()
+  const { sections, isLoading: sectionsLoading } = useSections()
+  const foldersReady = !foldersLoading && !sectionsLoading
 
   // Re-seeded whenever a new proposal arrives. Keyed on the proposal's subject
   // and length rather than the object, because the parent re-creates the
@@ -64,6 +197,22 @@ export default function TaskProposalSheet({
     setRows(withIds(proposal?.tasks))
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [seed])
+
+  // Seeded on the proposal AND on the folders arriving, never on the lists
+  // changing afterwards.
+  //
+  // Both halves matter. Without `foldersReady`, a proposal that opens before
+  // the folder query resolves is matched against an empty list, so a folder
+  // that exists reads as one to create and the person is offered a duplicate
+  // of their own sidebar. Without the narrow dependency, any refetch would
+  // re-seed and throw away the folder they had just picked.
+  useEffect(() => {
+    if (!foldersReady) return
+    const seeded = initialChoice(proposal?.folder, projects, sections)
+    setChoice(seeded)
+    setSuggested(seeded)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [seed, foldersReady])
 
   const kept = useMemo(() => rows.filter((r) => r.keep && r.title.trim()), [rows])
 
@@ -84,6 +233,15 @@ export default function TaskProposalSheet({
       subtitle={proposal.summary || 'Edit anything before adding. Nothing is saved yet.'}
     >
       <Box sx={{ display: 'flex', flexDirection: 'column', gap: 1.5 }}>
+        <FolderPicker
+          choice={choice}
+          onChange={setChoice}
+          projects={projects}
+          sections={sections}
+          reason={sameChoice(choice, suggested) ? proposal.folder?.reason : null}
+          ready={foldersReady}
+        />
+
         {rows.length === 0 && (
           <Typography variant="body2" sx={{ py: 2, textAlign: 'center' }}>
             Nothing left. Add a task below, or close this.
@@ -212,7 +370,10 @@ export default function TaskProposalSheet({
         }}>
           <Button
             variant="contained"
-            disabled={kept.length === 0 || applying}
+            // Blocked on a half-named folder rather than saving anyway. The
+            // alternative is dropping the folder silently at the last moment,
+            // which is the same list of tasks in a place nobody chose.
+            disabled={kept.length === 0 || applying || !foldersReady || !!choiceError(choice)}
             startIcon={applying
               ? <CircularProgress size={14} color="inherit" />
               : <AutoAwesomeRounded sx={{ fontSize: 16 }} />}
@@ -222,6 +383,7 @@ export default function TaskProposalSheet({
               milestoneId: proposal.milestone_id ?? null,
               suggestionId: proposal.suggestion_id ?? null,
               origin: proposal.origin,
+              ...resolveChoice(choice),
             })}
             sx={{ flex: 1 }}
           >

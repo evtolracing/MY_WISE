@@ -122,6 +122,11 @@ export default function SuggestionsInbox({ open, onClose, onReview }) {
                   title: s.title,
                   summary: s.rationale,
                   tasks: s.payload?.tasks ?? [],
+                  // Carried through so the review sheet can preselect the
+                  // folder WISE chose. It is re-checked against the live
+                  // folders there, because a suggestion sits here for a
+                  // fortnight and the folder may be gone by now.
+                  folder: s.payload?.folder ?? null,
                   goal_id: s.goal_id,
                   milestone_id: s.milestone_id,
                   suggestion_id: s.id,

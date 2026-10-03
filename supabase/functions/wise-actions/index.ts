@@ -36,8 +36,10 @@ import {
 } from '../_shared/entitlements.ts'
 import {
   normaliseTasks, pickCandidates, coverageToPrompt,
+  normaliseFolderSuggestion, foldersToPrompt, NO_FOLDER,
   MAX_SUGGESTIONS_PER_SCAN,
   type CoverageRow, type ProposedTask,
+  type FolderSuggestion, type FolderRow, type SectionRow,
 } from '../_shared/proposals.ts'
 
 const corsHeaders = {
@@ -89,6 +91,34 @@ const PROPOSE_TASKS = {
         type: 'string',
         description: 'One short sentence on the approach taken. Shown above the list.',
       },
+      // Folder, section and the reason sit on the PROPOSAL rather than on each
+      // task. A milestone's tasks are one piece of work and belong in one
+      // place; a folder field on every row would invite the model to scatter
+      // eight tasks across six folders, and the person reviewing would have to
+      // check each one. Filing an individual task somewhere else afterwards is
+      // already a tick and a menu.
+      folder: {
+        type: 'string',
+        description:
+          'The folder these tasks belong in. Use the EXACT name of one of the ' +
+          'folders listed, when one fits. Only invent a name when none of them ' +
+          'does and this work is big enough to deserve its own folder; nothing ' +
+          'is created without the person agreeing. Omit entirely if the tasks ' +
+          'are one-offs that belong in no folder.',
+      },
+      section: {
+        type: 'string',
+        description:
+          'Optional, and only alongside `folder`. The part of that folder ' +
+          'these belong to — use one of the section names listed under it, or ' +
+          'a new name when the folder has none that fit.',
+      },
+      folder_reason: {
+        type: 'string',
+        description:
+          'One short sentence on why that folder, in plain language. Shown to ' +
+          'the person beside the choice. Omit when no folder was chosen.',
+      },
       tasks: {
         type: 'array',
         description: 'Between 2 and 8 tasks. Fewer good ones beat more vague ones.',
@@ -138,6 +168,18 @@ Rules:
 5. No task about "planning the tasks", no "review progress" filler, nothing
    that exists only to pad the list.
 6. Plain language. No corporate verbs, no "leverage", no "streamline".
+
+Filing:
+7. Pick the folder these belong in and say why in one sentence. Prefer a
+   folder they already have — reuse "Kitchen remodel" rather than proposing
+   "Kitchen renovation" beside it. Copy the name exactly as it is written.
+8. A folder is one finite piece of work with an end. It is not a part of
+   their life: "Health" is a life area, not a folder, and work that is just
+   ongoing admin belongs in no folder at all. Leave the folder out rather
+   than reaching for the nearest one.
+9. Only name a folder they do not have when nothing on the list fits and this
+   is a real project. Say so in the reason, because they will be agreeing to
+   a new folder as well as to the tasks.
 `.trim()
 
 // ── One model call ────────────────────────────────────────────────────────────
@@ -152,6 +194,8 @@ interface BillableUsage {
 interface CallResult {
   summary: string
   tasks: ProposedTask[]
+  /** Where the model thinks these go. Resolved against real rows, never created. */
+  folder: FolderSuggestion
   /** The model that actually produced this, which may not be chain[0]. */
   model: string
   usage: BillableUsage
@@ -172,6 +216,8 @@ async function proposeTasks(
   system: string,
   userText: string,
   maxTokens: number,
+  folders: FolderRow[] = [],
+  sections: SectionRow[] = [],
 ): Promise<CallResult> {
   let model = chain[0].model
 
@@ -203,7 +249,10 @@ async function proposeTasks(
   } catch (err) {
     // Hand back what was spent before it failed so the caller can still
     // charge it. A request that fails all night is otherwise an invisible bill.
-    return { summary: '', tasks: [], model, usage: usageForBilling(sink.usage), failed: err }
+    return {
+      summary: '', tasks: [], folder: NO_FOLDER,
+      model, usage: usageForBilling(sink.usage), failed: err,
+    }
   }
 
   const usage = usageForBilling(completion.usage)
@@ -215,16 +264,68 @@ async function proposeTasks(
     // rather than an exception — there is nothing to propose, and the tokens
     // are still charged because they were still spent.
     console.warn('[wise-actions] model returned no tool call')
-    return { summary: '', tasks: [], model, usage }
+    return { summary: '', tasks: [], folder: NO_FOLDER, model, usage }
   }
 
   const input = (call.input ?? {}) as Record<string, unknown>
   return {
     summary: typeof input.summary === 'string' ? input.summary.trim() : '',
     tasks: normaliseTasks(input.tasks),
+    // Resolved against the rows that went into the prompt, not looked up
+    // again: the model was handed this exact list, and a second query could
+    // disagree with what it was shown.
+    folder: normaliseFolderSuggestion(input, folders, sections),
     model,
     usage,
   }
+}
+
+/**
+ * The folders and sections this person has, or empty lists.
+ *
+ * Read through the CALLER's client, so row-level security decides what comes
+ * back. A failure is not fatal and is not reported: a database that has not
+ * run the projects migration should still be able to break a goal down. The
+ * prompt then says nothing about folders, the model has nothing to echo, and
+ * the proposal arrives unfiled — which is exactly what happened before any of
+ * this existed.
+ */
+// deno-lint-ignore no-explicit-any
+async function loadFolders(
+  supabaseClient: any,
+): Promise<{ folders: FolderRow[]; sections: SectionRow[] }> {
+  const { data: projects, error } = await supabaseClient
+    .from('projects')
+    .select('id, name, description, life_areas(name)')
+    .eq('status', 'active')
+    .order('sort_order', { ascending: true })
+    .limit(60)
+
+  if (error || !projects?.length) {
+    if (error) console.warn('[wise-actions] folders unavailable:', error.message)
+    return { folders: [], sections: [] }
+  }
+
+  const folders: FolderRow[] = projects.map((p: Record<string, unknown>) => ({
+    id: p.id as string,
+    name: p.name as string,
+    description: (p.description as string | null) ?? null,
+    life_area: ((p.life_areas as { name?: string } | null)?.name) ?? null,
+  }))
+
+  const { data: rows } = await supabaseClient
+    .from('task_sections')
+    .select('id, name, project_id')
+    .order('sort_order', { ascending: true })
+    .limit(300)
+
+  const sections: SectionRow[] = ((rows ?? []) as Array<Record<string, unknown>>).map((s) => ({
+    id: s.id as string,
+    name: s.name as string,
+    project_id: s.project_id as string,
+  }))
+
+  return { folders, sections }
 }
 
 // ── Handler ───────────────────────────────────────────────────────────────────
@@ -369,8 +470,11 @@ Deno.serve(async (req) => {
         .neq('status', 'cancelled')
         .limit(50)
 
+      const { folders, sections } = await loadFolders(supabase)
+
       const lines = [
         `Today is ${today}.`,
+        foldersToPrompt(folders, sections),
         `GOAL: ${goal?.title ?? '(untitled)'}`,
         goal?.description ? `Goal notes: ${goal.description}` : '',
         goal?.target_date ? `Goal target date: ${goal.target_date}` : '',
@@ -384,7 +488,9 @@ Deno.serve(async (req) => {
           : 'Propose the tasks that would move this goal forward now.',
       ].filter(Boolean)
 
-      const result = await proposeTasks(admin, chain, SHARED_RULES, lines.join('\n'), maxTokens)
+      const result = await proposeTasks(
+        admin, chain, SHARED_RULES, lines.join('\n'), maxTokens, folders, sections,
+      )
       bill(result)
       if (result.failed) { await settle(); throw result.failed }
 
@@ -397,6 +503,10 @@ Deno.serve(async (req) => {
             : `Tasks for “${goal?.title ?? 'this goal'}”`,
           summary: result.summary,
           tasks: result.tasks,
+          // A suggestion, not a decision. The sheet shows it, the person
+          // changes it or leaves it, and the folder is created — if it is new
+          // at all — only when they press Add.
+          folder: result.folder,
         },
       }
 
@@ -424,6 +534,10 @@ Deno.serve(async (req) => {
       }
 
       const context = coverageToPrompt(rows, today)
+      // Loaded once for the whole scan rather than per candidate: the folder
+      // list does not change between two calls in the same request.
+      const { folders, sections } = await loadFolders(supabase)
+      const folderContext = foldersToPrompt(folders, sections)
       const created: unknown[] = []
 
       for (const c of candidates) {
@@ -435,8 +549,14 @@ Deno.serve(async (req) => {
           admin,
           chain,
           SHARED_RULES,
-          `${context}\n\nNothing is scheduled against ${subject}. Propose the tasks that would start it.`,
+          [
+            context,
+            folderContext,
+            `Nothing is scheduled against ${subject}. Propose the tasks that would start it.`,
+          ].filter(Boolean).join('\n\n'),
           maxTokens,
+          folders,
+          sections,
         )
         bill(result)
 
@@ -457,7 +577,11 @@ Deno.serve(async (req) => {
               ? `“${c.milestone_title}” has no tasks yet`
               : `“${c.goal_title}” has nothing scheduled`,
             rationale: result.summary || null,
-            payload: { tasks: result.tasks },
+            // The folder travels with the proposal. A suggestion can sit in
+            // the inbox for a fortnight, so the sheet re-checks the ids
+            // against what exists before it preselects anything — see
+            // lib/proposalFolder.js.
+            payload: { tasks: result.tasks, folder: result.folder },
             goal_id: c.goal_id,
             milestone_id: c.milestone_id,
             dedupe_key: c.dedupe_key,

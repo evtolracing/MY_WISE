@@ -21,6 +21,22 @@ export interface FolderMatch {
   name: string | null
   /** Set instead of the others when the name could not be resolved. */
   error?: string
+  /**
+   * Why it could not be resolved, for a caller that has to act differently
+   * on each. The message alone is not enough to branch on: WISE proposing a
+   * folder needs to know that "nothing is called that" means *offer to make
+   * it*, while "that matches two of yours" means drop the suggestion and say
+   * nothing. Matching on the wording of `error` would be a string comparison
+   * that breaks the day somebody improves the sentence.
+   */
+  reason?: 'none' | 'ambiguous' | 'archived' | 'bad_input'
+}
+
+/** A folder or section row, as little of it as matching needs. */
+export interface NamedRow {
+  id: string
+  name: string
+  status?: string
 }
 
 /**
@@ -77,28 +93,100 @@ export async function findFolderByExactName(supabaseClient: any, name: string): 
 }
 
 /**
- * Resolve a folder name against this user's folders.
+ * Match a name against rows already in hand.
+ *
+ * The matching half of `resolveFolder`, pulled out because two callers need
+ * the same rules against rows they fetched differently. The chat function asks
+ * the database for candidates; the proposal pass already holds every folder,
+ * because it had to list them in the prompt, and fetching them a second time
+ * to match against would be a round trip for rows that are sitting in a
+ * variable.
  *
  * Exact match beats partial, always. Someone with "Launch" and "Launch prep"
  * who says "Launch" means "Launch", and a contains-match would call that
  * ambiguous and refuse — which is a worse answer than the obvious one.
  *
- * Active folders are searched first. An archived folder is only ever used
- * when nothing active matches at all, and then it is reported rather than
+ * Active rows win outright. An archived folder is only ever reported, never
  * used, because filing new work into finished work is almost never meant.
  */
-export async function resolveFolder(supabaseClient: any, name: unknown): Promise<FolderMatch> {
+export function pickFolder(rows: NamedRow[], name: unknown, noun = 'folder'): FolderMatch {
   if (name == null || name === '') return { projectId: null, name: null }
   if (typeof name !== 'string' || !name.trim()) {
-    return { projectId: null, name: null, error: 'A folder name has to be text.' }
+    return {
+      projectId: null, name: null, reason: 'bad_input',
+      error: `A ${noun} name has to be text.`,
+    }
   }
 
   const wanted = normalise(name)
 
+  // Filtered here rather than trusted from the query, against the same rule
+  // the caller cares about.
+  //
+  // A database query is a convenience, not the authority: its pattern has been
+  // escaped, but `*` cannot be escaped at the PostgREST layer at all and a
+  // broadened pattern would otherwise hand back folders the person did not
+  // name — with a single folder on the account, the "only one match" branch
+  // would then file their task into it.
+  const matches = rows.filter((r) => normalise(r.name).includes(wanted))
+  const active = matches.filter((r) => r.status !== 'archived')
+
+  const pick = (candidates: NamedRow[]): FolderMatch | null => {
+    if (candidates.length === 0) return null
+
+    const exact = candidates.filter((r) => normalise(r.name) === wanted)
+    if (exact.length === 1) return { projectId: exact[0].id, name: exact[0].name }
+
+    if (candidates.length === 1) return { projectId: candidates[0].id, name: candidates[0].name }
+
+    return {
+      projectId: null,
+      name: null,
+      reason: 'ambiguous',
+      error: `"${name}" matches more than one ${noun}: ${
+        candidates.slice(0, 5).map((r) => `"${r.name}"`).join(', ')
+      }. Which one?`,
+    }
+  }
+
+  const fromActive = pick(active)
+  if (fromActive) return fromActive
+
+  // Nothing active. If it names an archived one, say so plainly — the fix is
+  // to restore it or pick another, and neither is a decision to make silently.
+  if (matches.length > 0) {
+    return {
+      projectId: null,
+      name: null,
+      reason: 'archived',
+      error: `"${matches[0].name}" is archived. Restore it first, or choose another ${noun}.`,
+    }
+  }
+
+  return {
+    projectId: null,
+    name: null,
+    reason: 'none',
+    error: `No ${noun} called "${name}". Create it first if you want one.`,
+  }
+}
+
+/**
+ * Resolve a folder name against this user's folders.
+ *
+ * The fetching half; `pickFolder` above is the deciding half and holds the
+ * rules.
+ */
+export async function resolveFolder(supabaseClient: any, name: unknown): Promise<FolderMatch> {
+  if (name == null || name === '') return { projectId: null, name: null }
+  if (typeof name !== 'string' || !name.trim()) {
+    return { projectId: null, name: null, reason: 'bad_input', error: 'A folder name has to be text.' }
+  }
+
   const { data, error } = await supabaseClient
     .from('projects')
     .select('id, name, status')
-    .ilike('name', `%${escapeLike(wanted)}%`)
+    .ilike('name', `%${escapeLike(normalise(name))}%`)
     // 'active' sorts before 'archived', so the rows that matter arrive first
     // and the limit cannot fill itself with finished work and then report an
     // active folder as archived.
@@ -112,53 +200,7 @@ export async function resolveFolder(supabaseClient: any, name: unknown): Promise
     return { projectId: null, name: null, error: 'Folders are not set up on this account yet.' }
   }
 
-  // Filtered again here, against the same rule the caller cares about.
-  //
-  // The database query is a convenience, not the authority: its pattern has
-  // been escaped, but `*` cannot be escaped at the PostgREST layer at all and
-  // a broadened pattern would otherwise hand back folders the person did not
-  // name — with a single folder on the account, the "only one match" branch
-  // would then file their task into it.
-  const rows = ((data ?? []) as Array<{ id: string; name: string; status: string }>)
-    .filter((r) => normalise(r.name).includes(wanted))
-
-  const active = rows.filter((r) => r.status !== 'archived')
-
-  const pick = (candidates: typeof rows): FolderMatch | null => {
-    if (candidates.length === 0) return null
-
-    const exact = candidates.filter((r) => normalise(r.name) === wanted)
-    if (exact.length === 1) return { projectId: exact[0].id, name: exact[0].name }
-
-    if (candidates.length === 1) return { projectId: candidates[0].id, name: candidates[0].name }
-
-    return {
-      projectId: null,
-      name: null,
-      error: `"${name}" matches more than one folder: ${
-        candidates.slice(0, 5).map((r) => `"${r.name}"`).join(', ')
-      }. Which one?`,
-    }
-  }
-
-  const fromActive = pick(active)
-  if (fromActive) return fromActive
-
-  // Nothing active. If it names an archived one, say so plainly — the fix is
-  // to restore it or pick another, and neither is a decision to make silently.
-  if (rows.length > 0) {
-    return {
-      projectId: null,
-      name: null,
-      error: `"${rows[0].name}" is archived. Restore it first, or choose another folder.`,
-    }
-  }
-
-  return {
-    projectId: null,
-    name: null,
-    error: `No folder called "${name}". Create it first if you want one.`,
-  }
+  return pickFolder((data ?? []) as NamedRow[], name)
 }
 
 /**

@@ -14,6 +14,8 @@
 // of those should reach the database and none of them should cost the person
 // the rest of a good proposal.
 
+import { pickFolder, type NamedRow } from './folder.ts'
+
 export type Priority = 'low' | 'medium' | 'high' | 'urgent'
 
 export interface ProposedTask {
@@ -121,6 +123,178 @@ export function normaliseTasks(raw: unknown, max = MAX_TASKS_PER_PROPOSAL): Prop
   }
 
   return out
+}
+
+// ── Which folder the work belongs in ─────────────────────────────────────────
+//
+// A breakdown that lands eight loose tasks in the middle of a list is work the
+// person then has to file by hand — which is the job they asked the assistant
+// to do. So the proposal carries a folder, chosen by the model from the
+// folders that actually exist, with a sentence saying why.
+//
+// Two rules, and they are the whole of it:
+//
+//   NOTHING IS CREATED HERE. This returns a suggestion. The folder is made,
+//   if it is made at all, when the person presses Add in the review sheet —
+//   the same gate the tasks themselves go through. An assistant that silently
+//   creates a folder while you are reading a list of tasks has added a thing
+//   to your sidebar that you never agreed to.
+//
+//   A NAME THAT ALMOST MATCHES IS THE EXISTING FOLDER. "kitchen remodel" and
+//   "Kitchen Remodel" are one folder to a person. Treating a case difference
+//   as a new folder is how somebody ends up with two.
+
+/** As long a folder name as the form lets a person type. */
+export const MAX_FOLDER_NAME = 60
+
+export interface FolderSuggestion {
+  /** Set when it resolved to a folder that already exists. */
+  project_id: string | null
+  /** The folder's real name, or the new one being proposed. */
+  project_name: string | null
+  /** True when `project_name` does not exist yet and is being offered. */
+  new_folder: boolean
+  section_id: string | null
+  section_name: string | null
+  new_section: boolean
+  /** One sentence on why, in the model's words. Shown above the picker. */
+  reason: string | null
+}
+
+export const NO_FOLDER: FolderSuggestion = {
+  project_id: null,
+  project_name: null,
+  new_folder: false,
+  section_id: null,
+  section_name: null,
+  new_section: false,
+  reason: null,
+}
+
+/**
+ * Turn the model's folder answer into something the review sheet can show.
+ *
+ * `folders` and `sections` are the rows this user actually has — the same rows
+ * that went into the prompt, so a name that came back is nearly always one of
+ * them.
+ *
+ * An unmatched name becomes an offer to create it. An AMBIGUOUS one does not:
+ * the model was handed the list, so a name matching two of them is a name
+ * nobody can act on, and offering to create a third folder with that name is
+ * the worst of the three possible answers. Dropped, and the person picks.
+ */
+export function normaliseFolderSuggestion(
+  raw: unknown,
+  folders: NamedRow[],
+  sections: Array<NamedRow & { project_id: string }>,
+): FolderSuggestion {
+  if (!raw || typeof raw !== 'object') return NO_FOLDER
+  const r = raw as Record<string, unknown>
+
+  const reason = cleanText(r.folder_reason, 280)
+  const wantedFolder = cleanText(r.folder, MAX_FOLDER_NAME)
+  if (!wantedFolder) return { ...NO_FOLDER, reason }
+
+  const hit = pickFolder(folders, wantedFolder)
+
+  // Ambiguous, archived, or unusable: no folder, and no offer to make one.
+  if (!hit.projectId && hit.reason !== 'none') return { ...NO_FOLDER, reason }
+
+  const projectId = hit.projectId
+  const projectName = hit.projectId ? hit.name : wantedFolder
+
+  const wantedSection = cleanText(r.section, MAX_FOLDER_NAME)
+  if (!wantedSection) {
+    return {
+      ...NO_FOLDER,
+      project_id: projectId,
+      project_name: projectName,
+      new_folder: !projectId,
+      reason,
+    }
+  }
+
+  // A folder that does not exist yet has no sections, so anything named for it
+  // can only be a new one. No lookup, because there is nothing to look in.
+  if (!projectId) {
+    return {
+      project_id: null,
+      project_name: projectName,
+      new_folder: true,
+      section_id: null,
+      section_name: wantedSection,
+      new_section: true,
+      reason,
+    }
+  }
+
+  const mine = sections.filter((s) => s.project_id === projectId)
+  const sect = pickFolder(mine, wantedSection, 'section')
+
+  if (!sect.projectId && sect.reason !== 'none') {
+    return {
+      ...NO_FOLDER,
+      project_id: projectId,
+      project_name: projectName,
+      reason,
+    }
+  }
+
+  return {
+    project_id: projectId,
+    project_name: projectName,
+    new_folder: false,
+    section_id: sect.projectId,
+    section_name: sect.projectId ? sect.name : wantedSection,
+    new_section: !sect.projectId,
+    reason,
+  }
+}
+
+export interface FolderRow extends NamedRow {
+  description?: string | null
+  life_area?: string | null
+}
+
+export interface SectionRow extends NamedRow {
+  project_id: string
+}
+
+/**
+ * The person's folders, as something to put in a prompt.
+ *
+ * Names are given verbatim and the model is told to echo one back exactly,
+ * because the matcher on the way home is forgiving about case and partial
+ * names and nothing else. A folder list is also the only way the model can
+ * tell that "Kitchen remodel" already exists — without it, every breakdown
+ * proposes a new folder for work that already has one.
+ *
+ * Empty when there are none, and the caller then leaves the whole folder
+ * section out of the prompt rather than printing a heading over nothing.
+ */
+export function foldersToPrompt(folders: FolderRow[], sections: SectionRow[]): string {
+  if (folders.length === 0) return ''
+
+  const byProject = new Map<string, SectionRow[]>()
+  for (const s of sections) {
+    const list = byProject.get(s.project_id) ?? []
+    list.push(s)
+    byProject.set(s.project_id, list)
+  }
+
+  const lines = folders.map((f) => {
+    const bits = [`- ${f.name}`]
+    if (f.life_area) bits.push(` (${f.life_area})`)
+    // Truncated hard: a folder description is free text and one person's is
+    // four paragraphs. The first clause is what says what the folder is for.
+    const desc = cleanText(f.description, 120)
+    if (desc) bits.push(` — ${desc}`)
+    const own = byProject.get(f.id) ?? []
+    if (own.length) bits.push(`\n    sections: ${own.map((s) => s.name).join(', ')}`)
+    return bits.join('')
+  })
+
+  return `THEIR FOLDERS (a folder is one finite piece of work):\n${lines.join('\n')}`
 }
 
 // ── Deciding what is worth suggesting ────────────────────────────────────────

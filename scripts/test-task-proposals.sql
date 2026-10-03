@@ -315,7 +315,13 @@ END $$;
 DO $$
 DECLARE anon_can BOOLEAN;
 BEGIN
-  SELECT has_function_privilege('anon', 'public.apply_task_proposals(jsonb,uuid,uuid,uuid,text)', 'EXECUTE')
+  -- Named by its full signature, which gained p_project_id and p_section_id
+  -- in 20260920050000. Written out rather than looked up loosely so that a
+  -- future argument cannot slip a newly-granted overload past this check.
+  SELECT has_function_privilege(
+           'anon',
+           'public.apply_task_proposals(jsonb,uuid,uuid,uuid,text,uuid,uuid)',
+           'EXECUTE')
     INTO anon_can;
   ASSERT NOT anon_can, 'anon must not be able to apply task proposals';
 

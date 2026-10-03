@@ -87,7 +87,9 @@ report how many tasks are in somebody else's folder.
 ```
 supabase/migrations/20260920030000_projects.sql
 supabase/migrations/20260920040000_task_sections.sql
+supabase/migrations/20260920050000_proposal_folders.sql
 supabase functions deploy chat
+supabase functions deploy wise-actions
 ```
 
 The frontend survives arriving first. `project_id` comes in with `select *`, so
@@ -252,6 +254,61 @@ measures a range against the ids on screen, in the order they appear, and
 "on screen" now excludes a rolled-up band and a collapsed section. Measured
 against the fetch order instead, a shift-drag selects rows the person never
 dragged over — which then get bulk-completed or bulk-deleted.
+
+## WISE picks the folder too
+
+A breakdown that lands eight loose tasks in the middle of the list leaves the
+person doing the filing — which is most of the job they asked for. So
+`propose_tasks` gained `folder`, `section` and `folder_reason`, the person's
+folders go into the prompt (`foldersToPrompt`), and the answer is resolved
+against those same rows by `normaliseFolderSuggestion`.
+
+**Nothing is created by the proposal.** The folder is made — if it is new at
+all — when the person presses `Add`, through the same mutation the folder form
+uses. An assistant that quietly adds a folder to somebody's sidebar while they
+are reading a list of tasks has made a decision it was not asked to make.
+
+**One folder for the whole proposal, not one per task.** A milestone's tasks
+are one piece of work. A folder field on every row would invite the model to
+scatter eight tasks across six folders and make the reviewer check each one;
+moving a single task somewhere else afterwards is a tick and a menu.
+
+**A near-miss name is the existing folder.** `pickFolder` — the matching half
+of `resolveFolder`, shared so both behave the same — is case- and
+whitespace-insensitive and lets a fragment match. "kitchen remodel" is the
+folder called "Kitchen remodel", not a second one beside it.
+
+**An unmatched name is an offer; an AMBIGUOUS one is dropped.** The model was
+handed the list, so a name matching two folders is one nobody can act on, and
+creating a third with that name is the worst of the three available answers.
+
+**The ids are re-checked in the browser.** A suggestion sits in the inbox for
+fourteen days and the folder it names may have been archived, renamed or
+deleted since. `lib/proposalFolder.js` matches the id, then the name, then
+offers to create it — and it drops a section that belongs to a different
+folder, which the database would refuse outright.
+
+**Changing the folder clears the section**, for the same reason `setFolder`
+does it on the Tasks page.
+
+### The write end
+
+`apply_task_proposals()` gained `p_project_id` and `p_section_id`
+(20260920050000). The migration DROPs the five-argument function before
+recreating it: `CREATE OR REPLACE` with new defaulted arguments leaves a second
+overload behind, and PostgREST answers an ambiguous call with PGRST203 rather
+than choosing — every proposal in the app stops applying, from a migration that
+reported success. Every new argument is defaulted, so a browser running the
+previous bundle keeps working.
+
+What that function's folder checks actually add is the **archived** rule and
+the **messages**; ownership of both the folder and the section is already
+enforced on every insert by `check_task_project_owner()` and
+`check_task_section()`. That is said out loud in the migration, because a guard
+that looks load-bearing and is not is how the real one gets weakened later.
+`scripts/test-proposal-folders.sql` asserts the archived rule and the wording
+of the sectionless-folder refusal, and both assertions have been checked by
+reintroducing the bug.
 
 ## What folders are not
 

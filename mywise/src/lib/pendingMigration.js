@@ -31,6 +31,7 @@ export function isMissingSchema(error) {
   const code = String(error.code ?? '')
   if (code === '42703') return true   // undefined_column
   if (code === '42P01') return true   // undefined_table
+  if (code === 'PGRST202') return true // function not in the schema cache
   if (code === 'PGRST204') return true // column not in the schema cache
   if (code === 'PGRST205') return true // table not in the schema cache
 

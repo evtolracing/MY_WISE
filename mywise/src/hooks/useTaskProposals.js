@@ -21,6 +21,9 @@ import { useAuthStore } from '@/store/auth'
 import { toast } from '@/lib/toast'
 import { goalKeys } from '@/hooks/useGoals'
 import { taskKeys } from '@/hooks/useTasks'
+import { projectKeys, useProjects } from '@/hooks/useProjects'
+import { useSections } from '@/hooks/useSections'
+import { isMissingSchema } from '@/lib/pendingMigration'
 
 /** Where a proposal came from, which the task rows record. */
 export const ORIGIN = {
@@ -63,6 +66,14 @@ export function useTaskProposals() {
   const { user } = useAuthStore()
   const qc = useQueryClient()
 
+  // Both are cached queries keyed by name, so the three places that mount this
+  // hook share one fetch rather than making three. They are here because
+  // applying a proposal can CREATE the folder WISE suggested, and creating it
+  // through the same mutation the folder form uses means one set of rules
+  // about trimming, duplicate names and what the toast says.
+  const { projects, createProjectAsync } = useProjects()
+  const { byProject: sectionsByProject, createSectionAsync } = useSections()
+
   const [loading, setLoading] = useState(false)
   // { title, summary, tasks[], goal_id, milestone_id, suggestion_id? } | null
   const [proposal, setProposal] = useState(null)
@@ -104,18 +115,68 @@ export function useTaskProposals() {
   // no longer serves it, and surfaced `unknown_mode: instruction` as a toast.
 
   /**
+   * The folder these tasks go in, making it first if that is what was chosen.
+   *
+   * Looked up by name before creating, so pressing Add twice — or having made
+   * the folder in another tab while reading the proposal — reuses the folder
+   * rather than failing on the unique index. A folder that cannot be made
+   * THROWS rather than returning null: filing the tasks loose after the person
+   * asked for a new folder is a quiet substitution, and eight tasks in the
+   * wrong place is harder to undo than pressing Add again.
+   */
+  const ensureFolder = useCallback(async (name) => {
+    const wanted = name.trim().toLowerCase()
+    const existing = projects.find((p) => p.name.trim().toLowerCase() === wanted)
+    if (existing) return existing.id
+
+    const row = await createProjectAsync({ name: name.trim() })
+    return row.id
+  }, [projects, createProjectAsync])
+
+  const ensureSection = useCallback(async (projectId, name) => {
+    const wanted = name.trim().toLowerCase()
+    const mine = sectionsByProject.get(projectId) ?? []
+    const existing = mine.find((s) => s.name.trim().toLowerCase() === wanted)
+    if (existing) return existing.id
+
+    const row = await createSectionAsync({
+      projectId,
+      name: name.trim(),
+      sortOrder: mine.length,
+    })
+    return row.id
+  }, [sectionsByProject, createSectionAsync])
+
+  /**
    * Write the kept tasks down.
    *
    * `tasks` is what the person edited, not what the model said — the sheet
-   * hands back its own state, so a corrected title or date is what lands.
+   * hands back its own state, so a corrected title or date is what lands. The
+   * folder is the same: WISE proposes it, the sheet may have changed it, and
+   * what arrives here is the answer.
    */
-  const apply = useCallback(async ({ tasks, goalId, milestoneId, suggestionId, origin }) => {
+  const apply = useCallback(async ({
+    tasks, goalId, milestoneId, suggestionId, origin,
+    projectId = null, sectionId = null, newFolderName = null, newSectionName = null,
+  }) => {
     const list = (tasks ?? []).filter((t) => t?.title?.trim())
     if (!list.length) { toast.error('Nothing selected'); return null }
 
     const toastId = toast.loading(`Adding ${list.length} task${list.length === 1 ? '' : 's'}…`)
     try {
-      const { data, error } = await supabase.rpc('apply_task_proposals', {
+      // Before the tasks, and deliberately. If the folder cannot be made, the
+      // proposal stays open with every edit intact and nothing has been
+      // written — rather than a list of tasks in the wrong place and a folder
+      // to go and make by hand.
+      let folderId = projectId
+      if (newFolderName?.trim()) folderId = await ensureFolder(newFolderName)
+
+      let sectionOf = folderId ? sectionId : null
+      if (folderId && newSectionName?.trim()) {
+        sectionOf = await ensureSection(folderId, newSectionName)
+      }
+
+      const args = {
         p_tasks: list.map((t) => ({
           title: t.title,
           description: t.description || null,
@@ -128,11 +189,38 @@ export function useTaskProposals() {
         p_milestone_id: milestoneId ?? null,
         p_suggestion_id: suggestionId ?? null,
         p_origin: origin ?? ORIGIN.breakdown,
+      }
+
+      let { data, error } = await supabase.rpc('apply_task_proposals', {
+        ...args,
+        p_project_id: folderId,
+        p_section_id: sectionOf,
       })
+
+      // A database that has not run 20260920050000 has a five-argument
+      // apply_task_proposals, and PostgREST answers the seven-argument call
+      // with "could not find the function". Adding the tasks unfiled is much
+      // better than refusing to add them at all — but it is NOT what was
+      // asked for, so it is said out loud rather than passed off as success.
+      let unfiled = false
+      if (error && folderId && isMissingSchema(error)) {
+        unfiled = true
+        console.warn('[useTaskProposals] apply_task_proposals has no folder arguments yet')
+        ;({ data, error } = await supabase.rpc('apply_task_proposals', args))
+      }
       if (error) throw error
 
       const n = Array.isArray(data) ? data.length : 0
-      toast.success(`Added ${n} task${n === 1 ? '' : 's'}`, { id: toastId })
+      const added = `Added ${n} task${n === 1 ? '' : 's'}`
+      if (unfiled) {
+        toast.error(
+          `${added}, but not into the folder — your database needs migration `
+          + '20260920050000_proposal_folders.sql.',
+          { id: toastId },
+        )
+      } else {
+        toast.success(added, { id: toastId })
+      }
 
       // Goals too, not just tasks: applying against a milestone can complete
       // it, and a completed milestone moves the goal's progress bar. Leaving
@@ -141,6 +229,9 @@ export function useTaskProposals() {
       qc.invalidateQueries({ queryKey: taskKeys.all })
       qc.invalidateQueries({ queryKey: goalKeys.all })
       qc.invalidateQueries({ queryKey: ['wise_suggestions'] })
+      // And the folder counts: eight tasks just landed in one, and the chip
+      // beside its name is read off project_progress rather than off the list.
+      qc.invalidateQueries({ queryKey: projectKeys.all })
 
       setProposal(null)
       return data
@@ -149,7 +240,7 @@ export function useTaskProposals() {
       toast.error(`Could not add the tasks: ${err.message}`, { id: toastId })
       return null
     }
-  }, [qc])
+  }, [qc, ensureFolder, ensureSection])
 
   return { loading, proposal, setProposal, breakdown, apply, reset }
 }

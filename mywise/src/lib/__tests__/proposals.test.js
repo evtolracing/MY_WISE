@@ -3,7 +3,8 @@ import { describe, it, expect } from 'vitest'
 import {
   cleanDate, cleanPriority, normaliseTask, normaliseTasks,
   pickCandidates, dedupeKey, coverageToPrompt,
-  MAX_TITLE, MAX_TASKS_PER_PROPOSAL,
+  normaliseFolderSuggestion, foldersToPrompt, NO_FOLDER,
+  MAX_TITLE, MAX_TASKS_PER_PROPOSAL, MAX_FOLDER_NAME,
 } from '../../../../supabase/functions/_shared/proposals.ts'
 
 // ─── Taking a model at its word ───────────────────────────────────────────────
@@ -277,5 +278,160 @@ describe('coverageToPrompt', () => {
   it('includes the target date when there is one', () => {
     expect(coverageToPrompt([row({ target_date: '2026-12-01' })], '2026-09-19'))
       .toContain('(due 2026-12-01)')
+  })
+})
+
+// ─── Which folder the work belongs in ────────────────────────────────────────
+//
+// The model is handed the person's folder list and asked to echo one name
+// back. Everything below is a way that goes wrong, and the governing rule is
+// the same as the rest of this file: an answer that cannot be acted on is
+// dropped, never guessed at. Two of these would otherwise put a second
+// "Kitchen Remodel" in somebody's sidebar.
+
+const FOLDERS = [
+  { id: 'p-kitchen', name: 'Kitchen remodel', description: 'The downstairs one' },
+  { id: 'p-launch', name: 'Q4 launch', life_area: 'Work' },
+  { id: 'p-launchprep', name: 'Q4 launch prep' },
+]
+
+const SECTIONS = [
+  { id: 's-demo', project_id: 'p-kitchen', name: 'Demolition' },
+  { id: 's-plumb', project_id: 'p-kitchen', name: 'Plumbing' },
+  { id: 's-plan', project_id: 'p-launch', name: 'Planning' },
+]
+
+describe('normaliseFolderSuggestion', () => {
+  it('resolves an exact name to the folder it names', () => {
+    const s = normaliseFolderSuggestion({ folder: 'Kitchen remodel' }, FOLDERS, SECTIONS)
+    expect(s.project_id).toBe('p-kitchen')
+    expect(s.new_folder).toBe(false)
+  })
+
+  // The one that would quietly duplicate a folder. "kitchen remodel" and
+  // "Kitchen remodel" are one folder to a person.
+  it('does not treat a case difference as a new folder', () => {
+    const s = normaliseFolderSuggestion({ folder: 'KITCHEN REMODEL' }, FOLDERS, SECTIONS)
+    expect(s.project_id).toBe('p-kitchen')
+    expect(s.new_folder).toBe(false)
+    expect(s.project_name).toBe('Kitchen remodel')
+  })
+
+  it('offers a name nobody has as a new folder', () => {
+    const s = normaliseFolderSuggestion({ folder: 'House move' }, FOLDERS, SECTIONS)
+    expect(s.project_id).toBeNull()
+    expect(s.new_folder).toBe(true)
+    expect(s.project_name).toBe('House move')
+  })
+
+  // Ambiguity is not an invitation to create a third. The model was given the
+  // list, so a name matching two of them is one nobody can act on.
+  it('drops an ambiguous name rather than creating a folder', () => {
+    const s = normaliseFolderSuggestion({ folder: 'Q4' }, FOLDERS, SECTIONS)
+    expect(s.project_id).toBeNull()
+    expect(s.new_folder).toBe(false)
+    expect(s.project_name).toBeNull()
+  })
+
+  it('still prefers an exact match over a longer name containing it', () => {
+    const s = normaliseFolderSuggestion({ folder: 'Q4 launch' }, FOLDERS, SECTIONS)
+    expect(s.project_id).toBe('p-launch')
+  })
+
+  it('keeps the reason even when no folder could be resolved', () => {
+    const s = normaliseFolderSuggestion(
+      { folder: 'Q4', folder_reason: 'These are launch tasks.' }, FOLDERS, SECTIONS,
+    )
+    expect(s.project_id).toBeNull()
+    expect(s.reason).toBe('These are launch tasks.')
+  })
+
+  it('files nothing when the model named no folder', () => {
+    const s = normaliseFolderSuggestion({ tasks: [] }, FOLDERS, SECTIONS)
+    expect(s).toEqual(NO_FOLDER)
+  })
+
+  it('resolves a section inside the folder it chose', () => {
+    const s = normaliseFolderSuggestion(
+      { folder: 'Kitchen remodel', section: 'Plumbing' }, FOLDERS, SECTIONS,
+    )
+    expect(s.section_id).toBe('s-plumb')
+    expect(s.new_section).toBe(false)
+  })
+
+  // A section belongs to exactly one folder, so one named from a DIFFERENT
+  // folder is not a section at all here. Accepting it would send the database
+  // a pair it refuses outright, failing the whole apply.
+  it('will not borrow a section from another folder', () => {
+    const s = normaliseFolderSuggestion(
+      { folder: 'Kitchen remodel', section: 'Planning' }, FOLDERS, SECTIONS,
+    )
+    expect(s.project_id).toBe('p-kitchen')
+    expect(s.section_id).toBeNull()
+    expect(s.new_section).toBe(true)
+    expect(s.section_name).toBe('Planning')
+  })
+
+  it('offers a section the folder does not have as a new one', () => {
+    const s = normaliseFolderSuggestion(
+      { folder: 'Kitchen remodel', section: 'Tiling' }, FOLDERS, SECTIONS,
+    )
+    expect(s.new_section).toBe(true)
+    expect(s.section_name).toBe('Tiling')
+  })
+
+  it('makes a section of a brand-new folder new as well', () => {
+    const s = normaliseFolderSuggestion(
+      { folder: 'House move', section: 'Packing' }, FOLDERS, SECTIONS,
+    )
+    expect(s.new_folder).toBe(true)
+    expect(s.new_section).toBe(true)
+    expect(s.section_id).toBeNull()
+  })
+
+  it('ignores a section when no folder was chosen', () => {
+    const s = normaliseFolderSuggestion({ section: 'Plumbing' }, FOLDERS, SECTIONS)
+    expect(s.section_name).toBeNull()
+  })
+
+  it('survives a model that answered with nothing usable', () => {
+    expect(normaliseFolderSuggestion(null, FOLDERS, SECTIONS)).toEqual(NO_FOLDER)
+    expect(normaliseFolderSuggestion({ folder: 42 }, FOLDERS, SECTIONS)).toEqual(NO_FOLDER)
+    expect(normaliseFolderSuggestion({ folder: '   ' }, FOLDERS, SECTIONS)).toEqual(NO_FOLDER)
+  })
+
+  it('caps a new folder name at what the form would let someone type', () => {
+    const s = normaliseFolderSuggestion({ folder: 'x'.repeat(200) }, [], [])
+    expect(s.project_name.length).toBe(MAX_FOLDER_NAME)
+  })
+})
+
+describe('foldersToPrompt', () => {
+  it('lists every folder by its exact name', () => {
+    const text = foldersToPrompt(FOLDERS, SECTIONS)
+    expect(text).toContain('- Kitchen remodel')
+    expect(text).toContain('- Q4 launch')
+  })
+
+  it('puts a folder’s sections under it', () => {
+    expect(foldersToPrompt(FOLDERS, SECTIONS))
+      .toContain('sections: Demolition, Plumbing')
+  })
+
+  it('names the life area when there is one', () => {
+    expect(foldersToPrompt(FOLDERS, SECTIONS)).toContain('Q4 launch (Work)')
+  })
+
+  // Nothing at all rather than a heading over an empty list: a prompt that
+  // says "THEIR FOLDERS:" and then stops invites the model to invent some.
+  it('says nothing when there are no folders', () => {
+    expect(foldersToPrompt([], [])).toBe('')
+  })
+
+  it('truncates a four-paragraph folder description', () => {
+    const text = foldersToPrompt(
+      [{ id: 'p', name: 'Big', description: 'y'.repeat(400) }], [],
+    )
+    expect(text.length).toBeLessThan(200)
   })
 })
