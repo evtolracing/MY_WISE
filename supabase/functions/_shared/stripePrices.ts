@@ -27,10 +27,14 @@ export const PRICE_ENV: Record<string, Record<Interval, string>> = {
     month: 'STRIPE_PRICE_ID_UNLIMITED_MONTHLY',
     year:  'STRIPE_PRICE_ID_UNLIMITED_ANNUAL',
   },
+  byok: {
+    month: 'STRIPE_PRICE_ID_BYOK_MONTHLY',
+    year:  'STRIPE_PRICE_ID_BYOK_ANNUAL',
+  },
 }
 
 /** The paid plans, in the order they are shown. Free has no price. */
-export const PAID_PLANS = ['plus', 'pro', 'pro_unlimited'] as const
+export const PAID_PLANS = ['plus', 'pro', 'pro_unlimited', 'byok'] as const
 
 export function priceEnvFor(plan: string, interval: string): string | null {
   if (!PRICE_ENV[plan]) return null

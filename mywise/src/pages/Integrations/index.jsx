@@ -15,6 +15,7 @@ import { useIntegrations, useWebhooks } from '@/hooks/useProfile'
 import { auth } from '@/lib/supabase'
 import { toast } from '@/lib/toast'
 import { SpringCard } from '@/components/common/SpringAnimations'
+import ModelKeysPanel from '@/components/integrations/ModelKeysPanel'
 import { useStaggerAnimation } from '@/lib/entrance'
 import { useConfirm } from '@/hooks/useConfirm'
 
@@ -305,6 +306,10 @@ export default function IntegrationsPage() {
           Connect your tools so WISE has the full picture.
         </Typography>
       </Box>
+
+      {/* Your own model keys. First, because it is the one that changes what
+          WISE can do rather than what it can see. */}
+      <ModelKeysPanel />
 
       {/* Integration cards */}
       <Box sx={{ display: 'flex', flexDirection: 'column', gap: 1.5, mb: 5 }}>

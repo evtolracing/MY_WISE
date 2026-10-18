@@ -31,12 +31,13 @@ async function adminCall(action, args = {}) {
 
 const nf = new Intl.NumberFormat()
 
-const PLAN_LABEL = { free: 'Free', plus: 'Plus', pro: 'Pro', pro_unlimited: 'Unlimited' }
+const PLAN_LABEL = { free: 'Free', plus: 'Plus', pro: 'Pro', pro_unlimited: 'Unlimited', byok: 'Own key' }
 
 function PlanChip({ plan, source }) {
   const color = source === 'admin_grant' ? '#9B8EFF'
     : plan === 'pro_unlimited' ? '#5EB8E8'
     : plan === 'plus' ? '#7FB88A'
+    : plan === 'byok' ? '#C98BDB'
     : plan === 'pro' ? (tokens.gold[400])
     : tokens.text.muted
 
@@ -146,7 +147,8 @@ function GrantDialog({ open, onClose, onGranted }) {
         </Typography>
         <Typography sx={{ fontSize: '0.8rem', color: tokens.text.muted, mb: 2.5 }}>
           Pro access with no subscription and no expiry. Works before they sign up —
-          the pass is claimed when they confirm this address.
+          the pass is claimed when they confirm this address. “Own key” comps the app
+          but they still pay their own provider for every message.
         </Typography>
 
         <TextField
@@ -157,11 +159,12 @@ function GrantDialog({ open, onClose, onGranted }) {
 
         {/* Which tier the pass grants. Unlimited is the useful default for a
             comped account — it is the plan that never stops working. */}
-        <Box sx={{ display: 'flex', gap: 1, mb: 1.75 }}>
+        <Box sx={{ display: 'flex', gap: 1, mb: 1.75, flexWrap: 'wrap' }}>
           {[
             { key: 'pro_unlimited', label: 'Pro Unlimited' },
             { key: 'pro',           label: 'Pro' },
             { key: 'plus',          label: 'Plus' },
+            { key: 'byok',          label: 'Own key' },
           ].map((o) => (
             <Button
               key={o.key}

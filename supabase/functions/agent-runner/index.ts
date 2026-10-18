@@ -3,8 +3,9 @@
 
 import {
   modelChainForSurface, streamWithFallback, quarantineModel, noteModelOk,
-  ProviderError,
+  ProviderError, byokChain, noteKeyRejected, noteKeyWorked,
 } from '../_shared/providers/index.ts'
+import { BYOK_PROVIDERS, describeKeyFailure } from '../_shared/byok.ts'
 import { collectEvents, usageForBilling } from '../_shared/providers/collect.ts'
 import { createClient } from 'npm:@supabase/supabase-js@2'
 // Lets the scheduler run an agent for somebody who is not signed in, without
@@ -23,6 +24,8 @@ import {
   checkCredit,
   chargeUsage,
   outOfCredits,
+  isByok,
+  byokKeyRequired,
 } from '../_shared/entitlements.ts'
 
 const corsHeaders = {
@@ -339,7 +342,12 @@ Deno.serve(async (req) => {
     // scheduled agent fails at 3am with nobody watching — falling back to a
     // working model beats a run history full of 500s.
     const planModel = modelFor(entitlement)
-    const chain     = await modelChainForSurface(admin, 'agent', planModel, { requireTools: true })
+    // Their own key or nothing: a BYOK account never reaches the platform's.
+    const own   = isByok(entitlement) ? await byokChain(admin, accountId, 'agent') : null
+    if (own && own.chain.length === 0) return byokKeyRequired(own.problem, corsHeaders)
+    const chain = own
+      ? own.chain
+      : await modelChainForSurface(admin, 'agent', planModel, { requireTools: true })
 
     if (chain.length === 0) {
       // Deliberately before the run row is created: there is nothing to
@@ -442,17 +450,29 @@ Trigger context: ${JSON.stringify(triggerData)}
         const partial = usageForBilling(sink.usage)
         if (partial.input_tokens || partial.output_tokens) {
           await recordTokens(admin, accountId, 'agent', partial)
-          await chargeUsage(admin, accountId, model, partial, 'agent')
+          if (!own) await chargeUsage(admin, accountId, model, partial, 'agent')
+        }
+        if (own && err instanceof ProviderError) {
+          if ((err.status === 401 || err.status === 403) && chain[0]?.byok) {
+            await noteKeyRejected(admin, chain[0].byok.keyId, `Rejected by provider (${err.status})`)
+          }
+          throw new Error(describeKeyFailure(
+            err.status, BYOK_PROVIDERS[err.provider]?.name ?? err.provider, model,
+          ))
         }
         throw err
       }
 
       const usage = usageForBilling(completion.usage)
       await recordTokens(admin, accountId, 'agent', usage)
-      await chargeUsage(admin, accountId, model, usage, 'agent')
+      if (own) {
+        if (completion.usage.output > 0 && chain[0]?.byok) await noteKeyWorked(admin, chain[0].byok.keyId)
+      } else {
+        await chargeUsage(admin, accountId, model, usage, 'agent')
+      }
 
       outputText += completion.text
-      if (completion.usage.output > 0) await noteModelOk(admin, model)
+      if (!own && completion.usage.output > 0) await noteModelOk(admin, model)
 
       if (completion.toolUses.length === 0) break
 

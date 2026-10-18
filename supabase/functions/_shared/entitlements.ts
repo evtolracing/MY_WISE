@@ -9,7 +9,7 @@
 
 import { createClient, SupabaseClient } from 'npm:@supabase/supabase-js@2.43.1'
 
-export type Plan = 'free' | 'plus' | 'pro' | 'pro_unlimited'
+export type Plan = 'free' | 'plus' | 'pro' | 'pro_unlimited' | 'byok'
 export type ModelTier = 'economy' | 'standard' | 'premium'
 
 /** All money is integer micros: millionths of a dollar. $1 = 1_000_000. */
@@ -242,6 +242,9 @@ export const MAX_TOKENS_PER_TURN: Record<Plan, number> = {
   // Generous, not infinite. On a metered plan the credit balance is the real
   // limit; this only stops one pathological turn from draining it in one go.
   pro_unlimited: 400_000,
+  // The customer's own money, so this is a safety rail rather than a margin
+  // control: it stops one runaway tool loop emptying their provider account.
+  byok: 150_000,
 }
 
 // ─── Credits ──────────────────────────────────────────────────────────────────
@@ -385,5 +388,36 @@ export function planRequired(
       message: `${feature} is available on MY WISE Pro.`,
     }),
     { status: 402, headers: { ...corsHeaders, 'Content-Type': 'application/json' } },
+  )
+}
+
+/** Runs on the customer's own provider key, so nothing is metered or charged. */
+export function isByok(ent: Entitlement): boolean {
+  return ent.limits?.byok === true
+}
+
+/**
+ * Structured 402 for a bring-your-own-key account that cannot answer yet.
+ * The shape is part of the contract with useChat.js and lib/byok.js.
+ */
+export function byokKeyRequired(
+  problem: 'no_key' | 'unreadable' | 'unavailable' | undefined,
+  corsHeaders: Record<string, string>,
+): Response {
+  const unavailable = problem === 'unavailable'
+  return new Response(
+    JSON.stringify({
+      error: unavailable ? 'byok_unavailable' : 'byok_key_required',
+      problem,
+      message: unavailable
+        ? 'Bring-your-own-key is not available right now. Try again shortly.'
+        : problem === 'unreadable'
+          ? 'Your saved API key could not be read. Open Integrations and enter it again.'
+          : 'Add your API key and choose a model in Integrations to start using WISE.',
+    }),
+    {
+      status: unavailable ? 503 : 402,
+      headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+    },
   )
 }

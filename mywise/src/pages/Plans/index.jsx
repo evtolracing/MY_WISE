@@ -170,6 +170,28 @@ export default function PlansPage() {
         ))}
       </Box>
 
+      {/* ── The one that is not a rung ─────────────────────────────────── */}
+      {/* Below the grid, full width, on purpose. BYOK is not more of what the
+          four above sell — it is the same app paid for differently — and
+          dropping it into the ladder would invite a comparison that does not
+          mean anything. */}
+      <Box sx={{ mt: { xs: 1.5, md: 2 } }}>
+        <PlanCard
+          planKey="byok"
+          interval={interval}
+          prices={prices}
+          loading={pricesLoading}
+          currentPlan={currentPlan}
+          busy={isStartingCheckout}
+          onChoose={() => {
+            if (currentPlan !== 'free') { openPortal(); return }
+            markSeen.mutate()
+            startCheckout({ plan: 'byok', interval })
+          }}
+          welcome={welcome}
+        />
+      </Box>
+
       {/* ── Every limit, for anyone who wants to check one ────────────── */}
       <Box sx={{ mt: { xs: 3, md: 5 } }}>
         {isPhone ? (

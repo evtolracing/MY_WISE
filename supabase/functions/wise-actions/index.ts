@@ -25,14 +25,14 @@
 // never to do here is serve a call that nothing counted.
 
 import {
-  modelChainForSurface, streamWithFallback, quarantineModel, noteModelOk,
+  modelChainForSurface, streamWithFallback, quarantineModel, noteModelOk, byokChain,
 } from '../_shared/providers/index.ts'
 import { collectEvents, usageForBilling } from '../_shared/providers/collect.ts'
 import { createClient } from 'npm:@supabase/supabase-js@2'
 import {
   serviceClient, accountIdForUser, getEntitlement, checkQuota, checkCredit,
   recordUsage, recordTokens, chargeUsage, modelFor,
-  quotaExceeded, outOfCredits, MAX_TOKENS_PER_TURN,
+  quotaExceeded, outOfCredits, MAX_TOKENS_PER_TURN, isByok, byokKeyRequired,
 } from '../_shared/entitlements.ts'
 import {
   normaliseTasks, pickCandidates, coverageToPrompt,
@@ -256,7 +256,7 @@ async function proposeTasks(
   }
 
   const usage = usageForBilling(completion.usage)
-  if (completion.usage.output > 0) await noteModelOk(admin, model)
+  if (completion.usage.output > 0 && !chain[0]?.byok) await noteModelOk(admin, model)
 
   const call = completion.toolUses.find((t) => t.name === PROPOSE_TASKS.name)
   if (!call) {
@@ -389,9 +389,13 @@ Deno.serve(async (req) => {
     // and 'agent', and this is chat-shaped work. Adding a third surface would
     // mean a new billing_settings column and an admin control for a choice
     // nobody would make differently.
-    const chain = await modelChainForSurface(admin, 'chat', modelFor(entitlement), {
-      requireTools: true,
-    })
+    const own = isByok(entitlement) ? await byokChain(admin, accountId, 'chat') : null
+    if (own && own.chain.length === 0) return byokKeyRequired(own.problem, corsHeaders)
+    const chain = own
+      ? own.chain
+      : await modelChainForSurface(admin, 'chat', modelFor(entitlement), {
+        requireTools: true,
+      })
     if (chain.length === 0) {
       console.error('[wise-actions] no usable model: registry empty and ANTHROPIC_API_KEY unset')
       return json({ error: 'no_model_configured' }, 503)
@@ -428,7 +432,7 @@ Deno.serve(async (req) => {
       for (const [m, usage] of billed) {
         if (!usage.input_tokens && !usage.output_tokens) continue
         await recordTokens(admin, accountId, 'chat', usage)
-        await chargeUsage(admin, accountId, m, usage, 'wise_actions')
+        if (!own) await chargeUsage(admin, accountId, m, usage, 'wise_actions')
       }
     }
 

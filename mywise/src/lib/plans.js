@@ -36,9 +36,21 @@ export const PLANS = {
     // Price lives in Stripe. Never hardcode an amount here.
     highlight: 'Best value',
   },
+  byok: {
+    key: 'byok',
+    name: 'Bring your own key',
+    tagline: 'Your provider, your key, your bill.',
+  },
 }
 
+// The ladder people climb. BYOK is deliberately NOT on it: it is a different
+// arrangement rather than more of the same, so ranking it would make some
+// comparison somewhere claim it is an upgrade or a downgrade from a plan it
+// cannot be measured against.
 export const PLAN_ORDER = ['free', 'plus', 'pro', 'pro_unlimited']
+
+/** Every plan that can be bought, in the order the pricing page shows them. */
+export const PURCHASABLE_PLANS = [...PLAN_ORDER.slice(1), 'byok']
 
 /**
  * Rank, for "is this an upgrade?".
@@ -153,6 +165,23 @@ export const PLAN_COPY = {
       'Top up any time, at cost plus the standard margin',
     ],
     catch: null,
+  },
+
+  byok: {
+    summary:
+      'Connect your own Anthropic, OpenAI, OpenRouter or Gemini key and WISE runs on it. ' +
+      'You pay your provider directly for usage, and us only for the app.',
+    points: [
+      'Connect your own API key in Integrations',
+      'Any model your provider offers — chosen by you, per surface',
+      'No message cap and no agent-run cap from us',
+      '10 agents, Google Calendar sync and webhooks',
+      'Full analytics history',
+      'Your key is encrypted and never shown again, not even to you',
+    ],
+    catch:
+      'You pay your provider for every message. Nothing works until a key is added, and a ' +
+      'model without tool calling cannot change anything in WISE.',
   },
 }
 

@@ -187,6 +187,17 @@ export function useChat(conversationId = null) {
 
       if (!response.ok) {
         const body = await response.text().catch(() => '')
+        // A bring-your-own-key account with no usable key is the one failure
+        // here the person can fix themselves, so it gets its own sentence
+        // rather than a status code they can do nothing with.
+        try {
+          const payload = JSON.parse(body)
+          if (payload?.error === 'byok_key_required' || payload?.error === 'byok_unavailable') {
+            throw new Error(payload.message)
+          }
+        } catch (parseErr) {
+          if (parseErr instanceof Error && !(parseErr instanceof SyntaxError)) throw parseErr
+        }
         throw new Error(`Edge function ${response.status}: ${body || response.statusText}`)
       }
 

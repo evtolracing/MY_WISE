@@ -8,6 +8,7 @@
 import { type Adapter, type ProviderConfig } from './types.ts'
 import { anthropicAdapter } from './anthropic.ts'
 import { openaiAdapter } from './openai.ts'
+import { openaiResponsesAdapter } from './openai-responses.ts'
 // The allowlist lives in its own file so it can be tested without a Deno
 // runtime. See secrets.ts for why a database row does not get to name any
 // environment variable it likes.
@@ -22,10 +23,12 @@ export {
   type Candidate, type FallbackReport,
 } from './fallback.ts'
 export { collect, collectEvents, usageForBilling } from './collect.ts'
+export { byokChain, noteKeyRejected, noteKeyWorked, type ByokChain, type ByokProblem } from './byok.ts'
 
 export const ADAPTERS: Record<string, Adapter> = {
   anthropic: anthropicAdapter,
   openai: openaiAdapter,
+  'openai-responses': openaiResponsesAdapter,
 }
 
 export interface ResolvedModel {
@@ -158,7 +161,7 @@ export async function resolveSurfaceModel(
     adapter,
     config: {
       id: row.provider_id,
-      adapter: row.adapter as 'anthropic' | 'openai',
+      adapter: row.adapter as 'anthropic' | 'openai' | 'openai-responses',
       baseUrl,
       apiKey,
       referer: Deno.env.get('PUBLIC_SITE_URL') ?? undefined,

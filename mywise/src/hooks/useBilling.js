@@ -78,6 +78,9 @@ export function useEntitlement() {
     // messages — but it may still top up, so these two are not the same
     // question and the UI must not use one for the other.
     isMetered: limits.metered === true,
+    // Runs on the customer's own provider key. Not a rung on the ladder, so
+    // never infer it from `plan !== 'free'` or from isPro.
+    isByok: limits.byok === true,
     canBuyCredits: limits.may_purchase_credits === true,
     isForeverPass: entitlement.source === 'admin_grant',
     isPastDue: entitlement.status === 'past_due',

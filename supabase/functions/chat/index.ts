@@ -3,8 +3,9 @@
 
 import {
   modelChainForSurface, streamWithFallback, quarantineModel, noteModelOk,
-  ProviderError,
+  ProviderError, byokChain, noteKeyRejected, noteKeyWorked,
 } from '../_shared/providers/index.ts'
+import { BYOK_PROVIDERS, describeKeyFailure } from '../_shared/byok.ts'
 import {
   serviceClient,
   accountIdForUser,
@@ -18,6 +19,8 @@ import {
   checkCredit,
   chargeUsage,
   outOfCredits,
+  isByok,
+  byokKeyRequired,
 } from '../_shared/entitlements.ts'
 // Writes that touch columns from a migration the database may not have run
 // yet. See the module — PostgREST rejects the whole statement rather than
@@ -2746,7 +2749,13 @@ Deno.serve(async (req) => {
     // requireTools because chat without tools is an assistant that describes
     // adding your task instead of adding it.
     const planModel = modelFor(entitlement)
-    const chain     = await modelChainForSurface(admin, 'chat', planModel, { requireTools: true })
+    // A bring-your-own-key account answers on its own key or not at all. It
+    // must never reach modelChainForSurface, whose last resort is our key.
+    const own   = isByok(entitlement) ? await byokChain(admin, accountId, 'chat') : null
+    if (own && own.chain.length === 0) return byokKeyRequired(own.problem, corsHeaders)
+    const chain = own
+      ? own.chain
+      : await modelChainForSurface(admin, 'chat', planModel, { requireTools: true })
 
     if (chain.length === 0) {
       // No registry model AND no ANTHROPIC_API_KEY. Nothing can answer.
@@ -3024,18 +3033,35 @@ Deno.serve(async (req) => {
             `[chat] ${err.provider} returned ${err.status} for ${model}:`,
             err.body ?? err.message,
           )
-          // Reaching here means EVERY candidate failed, so there is nothing
-          // left to fall back to. Say which kind of nothing.
-          await sendEvent({
-            type: 'error',
-            message: err.isModelNotFound
-              ? 'The AI model this app is set up to use is no longer available. ' +
-                'It has been taken out of service — an admin needs to pick another one.'
-              : err.retryable
-                ? 'The model is busy right now. Give it a moment and try again.'
-                : 'I could not reach the model for this request.',
-            retryable: err.retryable,
-          })
+          if (own) {
+            // Their provider, their key: say what it said, and remember a key
+            // that was refused so Integrations can show it.
+            const keyRefused = err.status === 401 || err.status === 403
+            if (keyRefused && chain[0]?.byok) {
+              await noteKeyRejected(admin, chain[0].byok.keyId, `Rejected by provider (${err.status})`)
+            }
+            await sendEvent({
+              type: 'error',
+              code: keyRefused ? 'byok_key_rejected' : 'byok_provider_error',
+              message: describeKeyFailure(
+                err.status, BYOK_PROVIDERS[err.provider]?.name ?? err.provider, model,
+              ),
+              retryable: err.retryable,
+            })
+          } else {
+            // Reaching here means EVERY candidate failed, so there is nothing
+            // left to fall back to. Say which kind of nothing.
+            await sendEvent({
+              type: 'error',
+              message: err.isModelNotFound
+                ? 'The AI model this app is set up to use is no longer available. ' +
+                  'It has been taken out of service — an admin needs to pick another one.'
+                : err.retryable
+                  ? 'The model is busy right now. Give it a moment and try again.'
+                  : 'I could not reach the model for this request.',
+              retryable: err.retryable,
+            })
+          }
         } else if (err?.name === 'AbortError') {
           // The user navigated away mid-stream. Nothing to report, but the
           // tokens already spent are still charged in the finally block.
@@ -3059,6 +3085,14 @@ Deno.serve(async (req) => {
         // two models produces two ledger rows, which is also what makes the
         // margin report readable afterwards.
         for (const [usedModel, u] of usageByModel) {
+          // Their key, their bill: nothing to charge, and the model name is
+          // theirs rather than a registry row, so the health bookkeeping below
+          // must not touch it either.
+          if (own) {
+            if (u.output_tokens > 0 && chain[0]?.byok) await noteKeyWorked(admin, chain[0].byok.keyId)
+            continue
+          }
+
           await chargeUsage(admin, accountId, usedModel, u, 'chat')
 
           // It answered, so clear any doubt recorded against it. Without this a

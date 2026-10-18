@@ -36,6 +36,8 @@ export interface Candidate {
   model: string
   adapter: Adapter
   config: ProviderConfig
+  /** Runs on the customer's own key. Set means: never bill, never quarantine. */
+  byok?: { keyId: string }
 }
 
 /** Events the user can actually perceive. Usage counts are not among them. */
@@ -139,7 +141,10 @@ export async function* streamWithFallback(
 
       if (!shouldFallBack(err)) throw err
 
-      const modelGone = err instanceof ProviderError && err.isModelNotFound
+      // A customer's own endpoint saying "no such model" is about THEIR model
+      // name. Reporting it as gone would let a typo take the registry model of
+      // the same name out of service for every account.
+      const modelGone = !candidate.byok && err instanceof ProviderError && err.isModelNotFound
 
       if (onFallback) {
         await onFallback({

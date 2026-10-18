@@ -31,6 +31,13 @@ const MESSAGES = {
   out_of_credits:   (p) => p.message ?? 'You are out of credit.',
   spend_cap_reached:(p) => p.message ?? 'You have hit your spending limit.',
   plan_required:    (p) => p.message ?? 'That feature needs a paid plan.',
+  byok_key_required:(p) => p.message ?? 'Add your API key in Integrations to start using WISE.',
+  byok_unavailable: (p) => p.message ?? 'Bring-your-own-key is not available right now.',
+  key_rejected:     (p) => p.message ?? 'Your provider rejected that API key.',
+  bad_key:          (p) => p.message ?? 'That does not look like an API key.',
+  bad_base_url:     (p) => p.message ?? 'That endpoint address cannot be used.',
+  unknown_provider: () => 'That provider is not one WISE can connect to.',
+  key_not_found:    () => 'That key is no longer saved.',
 }
 
 /**
@@ -51,6 +58,7 @@ export class EdgeFunctionError extends Error {
   get isBillingBlock() {
     return this.status === 402 || [
       'quota_exceeded', 'out_of_credits', 'spend_cap_reached', 'plan_required',
+      'byok_key_required',
     ].includes(this.code)
   }
 }

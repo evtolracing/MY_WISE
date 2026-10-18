@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest'
 import {
   usageFraction, formatQuota, isUnlimited, isUpgradeError,
-  PLAN_FEATURES, USAGE_METERS, PLAN_COPY, PLAN_ORDER,
+  PLAN_FEATURES, USAGE_METERS, PLAN_COPY, PLAN_ORDER, PURCHASABLE_PLANS,
 } from '../plans'
 
 describe('isUnlimited', () => {
@@ -307,11 +307,12 @@ describe('the comparison table', () => {
 
 describe('PLAN_COPY', () => {
   it('covers every plan, in the same set as PLANS', () => {
-    expect(Object.keys(PLAN_COPY).sort()).toEqual(PLAN_ORDER.slice().sort())
+    expect(Object.keys(PLAN_COPY).sort())
+      .toEqual(['free', ...PURCHASABLE_PLANS].sort())
   })
 
   it('gives each plan a summary and some points', () => {
-    for (const key of PLAN_ORDER) {
+    for (const key of Object.keys(PLAN_COPY)) {
       const c = PLAN_COPY[key]
       expect(c.summary, key).toBeTruthy()
       expect(c.points.length, key).toBeGreaterThanOrEqual(4)
@@ -320,7 +321,7 @@ describe('PLAN_COPY', () => {
   })
 
   it('keeps the summaries short enough to read on a phone', () => {
-    for (const key of PLAN_ORDER) {
+    for (const key of Object.keys(PLAN_COPY)) {
       expect(PLAN_COPY[key].summary.length, key).toBeLessThanOrEqual(220)
     }
   })
@@ -365,6 +366,22 @@ describe('PLAN_COPY', () => {
     for (const key of ['plus', 'pro', 'pro_unlimited']) {
       expect(PLAN_COPY[key].points.join(' '), key).toMatch(/agent/i)
     }
+  })
+
+  it('keeps bring-your-own-key off the upgrade ladder', () => {
+    // It is a different arrangement, not a rung. Ranking it would let some
+    // comparison call it an upgrade from Pro, which is not a claim that means
+    // anything — it buys less of ours and all of theirs.
+    expect(PLAN_ORDER).not.toContain('byok')
+    expect(PLAN_RANK.byok).toBeUndefined()
+    expect(isUpgrade('pro', 'byok')).toBe(false)
+    expect(isUpgrade('byok', 'pro')).toBe(false)
+    expect(PURCHASABLE_PLANS).toContain('byok')
+  })
+
+  it('says out loud that bring-your-own-key bills the customer', () => {
+    // The one thing somebody must not be surprised by after paying.
+    expect(PLAN_COPY.byok.catch).toMatch(/pay your provider/i)
   })
 
   it('only claims the frontier model where the table gives it', () => {

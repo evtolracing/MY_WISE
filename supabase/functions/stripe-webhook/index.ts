@@ -190,13 +190,17 @@ async function handleEvent(db: ReturnType<typeof serviceClient>, event: Stripe.E
           Deno.env.get('STRIPE_PRICE_ID_UNLIMITED_MONTHLY'),
           Deno.env.get('STRIPE_PRICE_ID_UNLIMITED_ANNUAL'),
         ].filter(Boolean) as string[]],
+        ['byok', [
+          Deno.env.get('STRIPE_PRICE_ID_BYOK_MONTHLY'),
+          Deno.env.get('STRIPE_PRICE_ID_BYOK_ANNUAL'),
+        ].filter(Boolean) as string[]],
         ['pro', [
           Deno.env.get('STRIPE_PRICE_ID_MONTHLY'),
           Deno.env.get('STRIPE_PRICE_ID_ANNUAL'),
         ].filter(Boolean) as string[]],
       ]
 
-      const KNOWN_PLANS = ['plus', 'pro', 'pro_unlimited']
+      const KNOWN_PLANS = ['plus', 'pro', 'pro_unlimited', 'byok']
       const priceId = sub.items.data[0]?.price?.id ?? null
 
       let plan = 'pro'
