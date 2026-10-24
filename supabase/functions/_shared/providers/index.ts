@@ -117,7 +117,15 @@ export async function resolveSurfaceModel(
 
   const row = rows[0]
   if (!row) return null
+  return resolveRow(row, surface, opts)
+}
 
+/** Turn one registry row into something callable, or say why not and return null. */
+function resolveRow(
+  row: SurfaceRow,
+  surface: string,
+  opts: ResolveOptions,
+): ResolvedModel | null {
   if (opts.requireTools && row.supports_tools === false) {
     console.warn(
       `[providers] ${row.model} is set for ${surface} but cannot call tools — ` +
@@ -167,6 +175,31 @@ export async function resolveSurfaceModel(
       referer: Deno.env.get('PUBLIC_SITE_URL') ?? undefined,
       title: 'MY WISE',
     },
+  }
+}
+
+/**
+ * What an admin chose to try, in order, when the surface's model cannot answer.
+ * Rows whose key is missing or whose provider is off simply drop out, so a
+ * half-configured entry never breaks the chain.
+ */
+export async function resolveSurfaceFallbacks(
+  admin: Parameters<typeof resolveSurfaceModel>[0],
+  surface: 'chat' | 'agent',
+  opts: ResolveOptions = {},
+): Promise<ResolvedModel[]> {
+  try {
+    const { data, error } = await admin.rpc('fallbacks_for_surface', { surface })
+    if (error) {
+      console.warn('[providers] fallbacks_for_surface failed:', error)
+      return []
+    }
+    return ((data ?? []) as SurfaceRow[])
+      .map((row) => resolveRow(row, surface, opts))
+      .filter((r): r is ResolvedModel => r !== null)
+  } catch (e) {
+    console.warn('[providers] fallbacks_for_surface threw:', e)
+    return []
   }
 }
 
@@ -252,8 +285,8 @@ export async function alternateModel(
 }
 
 /**
- * What to try, in order: the configured model, the plan's model, then two
- * registry-derived alternatives.
+ * What to try, in order: the configured model, the admin's chosen fallbacks,
+ * the plan's model, then two registry-derived alternatives.
  *
  * Four sources because they fail differently. The configured model can be
  * pointed somewhere broken by an admin. The plan model is a hardcoded string
@@ -272,9 +305,10 @@ export async function modelChainForSurface(
   planModel: string,
   opts: ResolveOptions = { requireTools: true },
 ): Promise<import('./fallback.ts').Candidate[]> {
-  const [configured, planIsDead] = await Promise.all([
+  const [configured, planIsDead, chosen] = await Promise.all([
     resolveSurfaceModel(admin, surface, opts),
     modelBlocked(admin, planModel),
+    resolveSurfaceFallbacks(admin, surface, opts),
   ])
 
   if (planIsDead) {
@@ -297,6 +331,7 @@ export async function modelChainForSurface(
   const { candidateChain } = await import('./fallback.ts')
   return candidateChain(
     configured,
+    ...chosen,
     planIsDead ? null : anthropicFallback(planModel),
     sameGrade,
     anything,

@@ -139,6 +139,35 @@ export class ProviderError extends Error {
     // not enough here, because a 400 body can contain echoed prompt text.
     return this.status === 404 && /\bmodel\b/i.test(body)
   }
+
+  /**
+   * Our account with this provider cannot serve anyone right now: the key is
+   * rejected, or the balance is empty.
+   *
+   * Not the user's fault and not fixable by resending — but another provider
+   * can still answer, so a platform-owned candidate that hits this should be
+   * skipped, not surfaced.
+   *
+   * The balance case arrives as a 400 on Anthropic ("credit balance is too
+   * low"), which is why status alone is not enough. Only the provider's own
+   * error message is read, never the whole body, so text echoed from a prompt
+   * has to arrive in exactly that field to matter.
+   */
+  get isProviderBlocked(): boolean {
+    if (this.status === 401 || this.status === 402 || this.status === 403) return true
+    if (this.status !== 400 && this.status !== 429) return false
+
+    let text = this.message
+    try {
+      const parsed = JSON.parse(this.body ?? '')
+      const m = parsed?.error?.message ?? parsed?.message
+      if (typeof m === 'string') text = m
+    } catch {
+      // Not JSON; fall back to the message we were given.
+    }
+    return /credit balance is too low|insufficient[_ ]quota|exceeded your current quota|billing hard limit|payment required|insufficient (credits|funds)|out of credits|requires more credits/i
+      .test(text)
+  }
 }
 
 export function emptyUsage(): Usage {

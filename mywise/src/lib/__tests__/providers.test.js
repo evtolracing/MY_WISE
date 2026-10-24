@@ -1,4 +1,4 @@
-import { describe, it, expect } from 'vitest'
+import { describe, it, expect, beforeEach } from 'vitest'
 
 import { splitEvents, eventData, eventName } from '../../../../supabase/functions/_shared/providers/sse.ts'
 import { translateEvent, buildBody as anthropicBody } from '../../../../supabase/functions/_shared/providers/anthropic.ts'
@@ -10,7 +10,12 @@ import { isAllowedSecretName, SECRET_NAME_PATTERN } from '../../../../supabase/f
 import { ProviderError } from '../../../../supabase/functions/_shared/providers/types.ts'
 import {
   streamWithFallback, candidateChain, shouldFallBack,
+  noteProviderBlocked, isProviderSkipped, clearBlockedProviders,
 } from '../../../../supabase/functions/_shared/providers/fallback.ts'
+
+// A blocked provider is remembered across calls; without this reset one test's
+// 401 would silently skip candidates in the next.
+beforeEach(() => clearBlockedProviders())
 
 // ─── SSE framing ──────────────────────────────────────────────────────────────
 
@@ -474,6 +479,30 @@ describe('shouldFallBack', () => {
     expect(shouldFallBack(err(401, 'API key expired'), customer)).toBe(false)
     expect(shouldFallBack(err(400, 'bad schema'), platform)).toBe(false)
   })
+
+  it('treats an empty balance as a blocked provider, whatever the status', () => {
+    const platform = { model: 'm', config: { id: 'anthropic' } }
+    const credit = err(
+      400,
+      '{"type":"error","error":{"type":"invalid_request_error","message":"Your credit balance is too low to access the Anthropic API."}}',
+    )
+    expect(credit.isProviderBlocked).toBe(true)
+    expect(shouldFallBack(credit, platform)).toBe(true)
+    expect(err(429, '{"error":{"code":"insufficient_quota","message":"You exceeded your current quota"}}').isProviderBlocked).toBe(true)
+    expect(err(402, '').isProviderBlocked).toBe(true)
+  })
+
+  it('does not mistake an ordinary bad request for a blocked provider', () => {
+    const platform = { model: 'm', config: { id: 'anthropic' } }
+    const bad = err(400, '{"error":{"message":"messages.0: invalid tool schema"}}')
+    expect(bad.isProviderBlocked).toBe(false)
+    expect(shouldFallBack(bad, platform)).toBe(false)
+  })
+
+  it('only reads the provider\'s own error message, not text echoed elsewhere in the body', () => {
+    const echoed = err(400, '{"error":{"message":"invalid request"},"echo":"your credit balance is too low"}')
+    expect(echoed.isProviderBlocked).toBe(false)
+  })
 })
 
 // ─── The fallback chain ───────────────────────────────────────────────────────
@@ -616,6 +645,44 @@ describe('streamWithFallback', () => {
     ))
     expect(out.filter((e) => e.type === 'text').map((e) => e.delta)).toEqual(['hi'])
     expect(reports[0].modelGone).toBe(false)
+  })
+
+  it('falls through an empty Anthropic balance to another provider', async () => {
+    const broke = () => function* () {
+      throw new ProviderError(
+        'credit balance', 400, 'anthropic',
+        '{"type":"error","error":{"type":"invalid_request_error","message":"Your credit balance is too low to access the Anthropic API."}}',
+      )
+      // eslint-disable-next-line no-unreachable
+      yield
+    }
+    const other = { ...fakeCandidate('gpt-6-astra', works('hi')), config: { id: 'openai', adapter: 'openai', baseUrl: 'x', apiKey: 'k' } }
+    const out = await drain(streamWithFallback(
+      [fakeCandidate('claude-sonnet-5', broke()), other],
+      { messages: [] },
+    ))
+    expect(out.filter((e) => e.type === 'text').map((e) => e.delta)).toEqual(['hi'])
+    expect(isProviderSkipped('anthropic')).toBe(true)
+  })
+
+  it('skips a provider it already knows is blocked, but always tries the last candidate', async () => {
+    noteProviderBlocked('anthropic')
+    const dialled = []
+    const recording = (model, id) => ({
+      model,
+      config: { id, adapter: 'anthropic', baseUrl: 'x', apiKey: 'k' },
+      adapter: { name: 'fake', async *stream() { dialled.push(model); yield* works('hi')() } },
+    })
+    await drain(streamWithFallback(
+      [recording('blocked-one', 'anthropic'), recording('good', 'openai')],
+      { messages: [] },
+    ))
+    expect(dialled).toEqual(['good'])
+
+    // Blocked and last: nothing left to skip to, so it is still attempted.
+    dialled.length = 0
+    await drain(streamWithFallback([recording('only', 'anthropic')], { messages: [] }))
+    expect(dialled).toEqual(['only'])
   })
 
   it('does not hide a rejected customer key behind a platform model', async () => {

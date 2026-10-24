@@ -19,6 +19,9 @@ import {
   WarningAmberRounded, CheckCircleRounded, InfoOutlined, PlayArrowRounded,
 } from '@mui/icons-material'
 import { invokeFunction } from '@/lib/functions'
+import ProviderForm from './ProviderForm'
+import ModelForm from './ModelForm'
+import FallbackChain from './FallbackChain'
 import { tokens } from '@/theme'
 import { toast } from '@/lib/toast'
 import { formatMicros } from '@/lib/plans'
@@ -121,6 +124,12 @@ export default function ModelsTab() {
 
   const run = (key, body) => { setSaving(key); mutate.mutate(body) }
 
+  // For the add forms, which need to know whether it worked.
+  const submitAdmin = async (body) => {
+    await invokeFunction('admin', body)
+    await qc.invalidateQueries({ queryKey: ['admin', 'models'] })
+  }
+
   // Test results, by model. Kept in state rather than in the query cache:
   // they are an observation of a moment, not part of the model's record.
   const [tested, setTested] = useState({})
@@ -158,6 +167,7 @@ export default function ModelsTab() {
   const models = data?.models ?? []
   const providers = data?.providers ?? []
   const settings = data?.settings ?? {}
+  const fallbacks = data?.fallbacks ?? { chat: [], agent: [] }
 
   // Only a model that can actually serve a surface belongs in the picker.
   const selectable = models.filter(
@@ -173,7 +183,8 @@ export default function ModelsTab() {
         <Typography sx={{ fontSize: '0.8rem', color: C.muted, mb: 2, lineHeight: 1.6 }}>
           A provider needs its API key set as a Supabase function secret before it
           can be switched on. The key is never stored in the database — only the
-          name of the secret to read.
+          name of the secret to read. Add any provider that speaks one of the
+          supported formats.
         </Typography>
 
         <Stack spacing={1.25}>
@@ -195,9 +206,20 @@ export default function ModelsTab() {
                   {p.display_name}
                 </Typography>
                 <Typography sx={{ fontSize: '0.74rem', color: C.muted }}>
-                  {p.adapter} · {p.secret_name}
+                  {p.adapter} · {p.secret_name}{p.custom ? ' · custom' : ''}
                 </Typography>
               </Box>
+
+              {p.custom && (
+                <Button
+                  size="small"
+                  disabled={saving === `d:${p.id}`}
+                  onClick={() => run(`d:${p.id}`, { action: 'delete_provider', id: p.id })}
+                  sx={{ fontSize: '0.74rem', textTransform: 'none', color: C.muted, minWidth: 0 }}
+                >
+                  Remove
+                </Button>
+              )}
 
               {p.key_present ? (
                 <Tooltip title="The function secret is set">
@@ -220,6 +242,8 @@ export default function ModelsTab() {
             </Stack>
           ))}
         </Stack>
+
+        <ProviderForm adapters={data?.adapters} onSubmit={submitAdmin} />
       </Paper>
 
       {/* ── Which model runs what ──────────────────────────────────────── */}
@@ -230,40 +254,54 @@ export default function ModelsTab() {
         <Typography sx={{ fontSize: '0.8rem', color: C.muted, mb: 2, lineHeight: 1.6 }}>
           Chosen by hand, one each. Leave a surface on its plan default and it
           behaves exactly as it does today. Both surfaces need tool calling, so
-          models without it are not offered.
+          models without it are not offered. If the chosen model cannot answer —
+          a rejected key, an empty balance, an outage — the surface tries the
+          fallbacks below it in order, then the plan’s Claude model.
         </Typography>
 
-        <Stack spacing={2}>
+        <Stack spacing={2.5}>
           {[
             ['chat', 'Chat', settings.chat_model],
             ['agent', 'Agents', settings.agent_model],
           ].map(([surface, label, current]) => (
-            <Stack key={surface} direction="row" alignItems="center" spacing={2}>
-              <Typography sx={{ fontSize: '0.85rem', color: C.secondary, width: 70 }}>
-                {label}
-              </Typography>
-              <Select
-                size="small"
-                value={current ?? ''}
-                displayEmpty
-                disabled={saving === `s:${surface}`}
-                onChange={(e) => run(`s:${surface}`, {
-                  action: 'set_surface_model',
-                  surface,
-                  model: e.target.value || null,
-                })}
-                sx={{ minWidth: 280, fontSize: '0.83rem' }}
-              >
-                <MenuItem value="" sx={{ fontSize: '0.83rem' }}>
-                  Plan default (Claude)
-                </MenuItem>
-                {selectable.map((m) => (
-                  <MenuItem key={m.model} value={m.model} sx={{ fontSize: '0.83rem' }}>
-                    {m.display_name || m.model}
+            <Box key={surface}>
+              <Stack direction="row" alignItems="center" spacing={2} sx={{ mb: 1 }}>
+                <Typography sx={{ fontSize: '0.85rem', color: C.secondary, width: 70 }}>
+                  {label}
+                </Typography>
+                <Select
+                  size="small"
+                  value={current ?? ''}
+                  displayEmpty
+                  disabled={saving === `s:${surface}`}
+                  onChange={(e) => run(`s:${surface}`, {
+                    action: 'set_surface_model',
+                    surface,
+                    model: e.target.value || null,
+                  })}
+                  sx={{ minWidth: 280, fontSize: '0.83rem' }}
+                >
+                  <MenuItem value="" sx={{ fontSize: '0.83rem' }}>
+                    Plan default (Claude)
                   </MenuItem>
-                ))}
-              </Select>
-            </Stack>
+                  {selectable.map((m) => (
+                    <MenuItem key={m.model} value={m.model} sx={{ fontSize: '0.83rem' }}>
+                      {m.display_name || m.model}
+                    </MenuItem>
+                  ))}
+                </Select>
+              </Stack>
+
+              <FallbackChain
+                chain={fallbacks[surface] ?? []}
+                primary={current}
+                options={selectable}
+                busy={saving === `f:${surface}`}
+                onChange={(next) => run(`f:${surface}`, {
+                  action: 'set_surface_fallbacks', surface, models: next,
+                })}
+              />
+            </Box>
           ))}
         </Stack>
       </Paper>
@@ -440,6 +478,8 @@ export default function ModelsTab() {
             </TableBody>
           </Table>
         </Box>
+
+        <ModelForm providers={providers} onSubmit={submitAdmin} />
 
         <Typography sx={{ fontSize: '0.78rem', color: C.muted, mt: 2, lineHeight: 1.6 }}>
           Margin is calculated on a representative turn of 15,000 input and 1,000

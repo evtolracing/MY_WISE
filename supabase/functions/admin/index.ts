@@ -11,7 +11,10 @@
 //   set_limits      { account_id, limits }   per-account override, merged over the plan
 //   list_models     {}
 //   set_provider    { id, enabled?, base_url?, ... }
+//   add_provider    { id, display_name, adapter, base_url, secret_name }
+//   delete_provider { id }                   custom providers with no models only
 //   set_surface_model { surface, model|null }
+//   set_surface_fallbacks { surface, models: string[] }   tried in order after the model
 //   set_billing_mode  { mode, reference_model?, tier_multipliers? }
 //   test_model      { model }                really calls it, and quarantines a dead one
 
@@ -34,6 +37,48 @@ const json = (body: unknown, status = 200) =>
     status,
     headers: { ...corsHeaders, 'Content-Type': 'application/json' },
   })
+
+/**
+ * Will this model actually resolve if a surface is pointed at it? Checked here
+ * rather than left to fall back silently, so an admin is not left believing a
+ * switch worked. Returns the response to send, or null when it is fine.
+ */
+async function surfaceModelProblem(
+  db: ReturnType<typeof serviceClient>,
+  model: string,
+): Promise<Response | null> {
+  const { data: rows } = await db
+    .from('model_prices')
+    .select('model, active, supports_tools, provider_id, providers(enabled)')
+    .eq('model', model)
+    .maybeSingle()
+
+  if (!rows) return json({ error: 'unknown_model', model }, 400)
+  if (!rows.active) return json({ error: 'model_inactive', model }, 400)
+  if (rows.supports_tools === false) {
+    return json({
+      error: 'model_lacks_tools',
+      message: 'This model cannot call tools, and both chat and agents need them.',
+    }, 400)
+  }
+  const provider = rows.providers as { enabled?: boolean } | null
+  if (!provider?.enabled) {
+    return json({ error: 'provider_disabled', provider: rows.provider_id }, 400)
+  }
+  return null
+}
+
+// What the provider triggers raise, in words an admin can act on.
+const PROVIDER_DB_HINTS: Record<string, string> = {
+  insecure_base_url: 'A provider URL must be https.',
+  base_url_not_allowed:
+    'That address is not allowed. Built-in providers are limited to reviewed hosts; ' +
+    'a custom provider needs a public https domain name (no IP address, port or credentials).',
+  secret_name_in_use:
+    'That secret name is already used by another provider. Give this provider its own ' +
+    'secret (for example GROQ_API_KEY) so its key is never sent to a different host.',
+  custom_immutable: 'That cannot be changed.',
+}
 
 Deno.serve(async (req) => {
   if (req.method === 'OPTIONS') return new Response(null, { headers: corsHeaders })
@@ -373,6 +418,13 @@ Deno.serve(async (req) => {
           .select('billing_mode, reference_model, chat_model, agent_model, tier_multipliers, markup_pct')
           .single()
 
+        const { data: fallbackRows } = await db
+          .from('surface_fallbacks')
+          .select('surface, position, model')
+          .order('position')
+        const fallbacks: Record<string, string[]> = { chat: [], agent: [] }
+        for (const r of fallbackRows ?? []) fallbacks[r.surface as string]?.push(r.model as string)
+
         // providers rows carry secret_name, which is a NAME, not a secret —
         // but the admin UI shows whether the key is actually present, and only
         // the server can know that.
@@ -381,7 +433,84 @@ Deno.serve(async (req) => {
           key_present: Boolean(Deno.env.get(String(p.secret_name))),
         }))
 
-        return json({ models: models ?? [], providers: withKeyStatus, settings })
+        return json({
+          models: models ?? [],
+          providers: withKeyStatus,
+          settings,
+          fallbacks,
+          adapters: Object.keys(ADAPTERS),
+        })
+      }
+
+      case 'add_provider': {
+        const id = String(args.id ?? '').trim().toLowerCase()
+        if (!/^[a-z][a-z0-9-]{1,30}$/.test(id)) {
+          return json({
+            error: 'bad_id',
+            message: 'The id is lower-case letters, digits and dashes, starting with a letter.',
+          }, 400)
+        }
+        const displayName = String(args.display_name ?? '').trim()
+        if (!displayName || displayName.length > 60) {
+          return json({ error: 'bad_display_name', message: 'Give it a name of up to 60 characters.' }, 400)
+        }
+        const adapter = String(args.adapter ?? '')
+        if (!ADAPTERS[adapter]) {
+          return json({ error: 'unknown_adapter', message: `Adapter must be one of: ${Object.keys(ADAPTERS).join(', ')}.` }, 400)
+        }
+        const baseUrl = String(args.base_url ?? '').trim().replace(/\/+$/, '')
+        if (!/^https:\/\//.test(baseUrl)) {
+          return json({ error: 'insecure_base_url', message: PROVIDER_DB_HINTS.insecure_base_url }, 400)
+        }
+        const secretName = String(args.secret_name ?? '').trim()
+        if (!isAllowedSecretName(secretName)) {
+          return json({
+            error: 'bad_secret_name',
+            message: 'The secret name must look like GROQ_API_KEY: capitals, digits and underscores, ending _API_KEY.',
+          }, 400)
+        }
+
+        // Always created switched off. Enabling is a separate step that refuses
+        // until the secret exists, so a new row never starts failing requests.
+        const { data, error } = await db
+          .from('providers')
+          .insert({
+            id, display_name: displayName, adapter, base_url: baseUrl,
+            secret_name: secretName, enabled: false, custom: true,
+          })
+          .select()
+          .single()
+
+        if (error) {
+          const hint = (error as { hint?: string }).hint
+          if (hint && PROVIDER_DB_HINTS[hint]) {
+            return json({ error: hint, message: PROVIDER_DB_HINTS[hint] }, 400)
+          }
+          if ((error as { code?: string }).code === '23505') {
+            return json({ error: 'provider_exists', message: `There is already a provider called ${id}.` }, 409)
+          }
+          throw error
+        }
+        return json({ provider: data })
+      }
+
+      case 'delete_provider': {
+        if (!args.id) return json({ error: 'id_required' }, 400)
+        const { data: p } = await db
+          .from('providers').select('id, custom').eq('id', args.id).maybeSingle()
+        if (!p) return json({ error: 'not_found' }, 404)
+        // The built-in three are what everything else is documented against.
+        if (!p.custom) {
+          return json({ error: 'builtin_provider', message: 'Built-in providers can be switched off, not removed.' }, 400)
+        }
+        const { count } = await db
+          .from('model_prices').select('model', { count: 'exact', head: true }).eq('provider_id', args.id)
+        if ((count ?? 0) > 0) {
+          return json({ error: 'provider_has_models', message: 'Remove or move its models first.' }, 400)
+        }
+        const { error } = await db.from('providers').delete().eq('id', args.id)
+        if (error) throw error
+        return json({ ok: true })
       }
 
       case 'set_provider': {
@@ -422,7 +551,13 @@ Deno.serve(async (req) => {
 
         const { data, error } = await db
           .from('providers').update(row).eq('id', args.id).select().single()
-        if (error) throw error
+        if (error) {
+          const hint = (error as { hint?: string }).hint
+          if (hint && PROVIDER_DB_HINTS[hint]) {
+            return json({ error: hint, message: PROVIDER_DB_HINTS[hint] }, 400)
+          }
+          throw error
+        }
         return json({ provider: data })
       }
 
@@ -436,26 +571,8 @@ Deno.serve(async (req) => {
         const model = args.model === null || args.model === '' ? null : String(args.model)
 
         if (model) {
-          // Check it will actually resolve, rather than silently falling back
-          // to Anthropic and leaving the admin believing the switch worked.
-          const { data: rows } = await db
-            .from('model_prices')
-            .select('model, active, supports_tools, provider_id, providers(enabled)')
-            .eq('model', model)
-            .maybeSingle()
-
-          if (!rows) return json({ error: 'unknown_model', model }, 400)
-          if (!rows.active) return json({ error: 'model_inactive', model }, 400)
-          if (rows.supports_tools === false) {
-            return json({
-              error: 'model_lacks_tools',
-              message: 'This model cannot call tools, and both chat and agents need them.',
-            }, 400)
-          }
-          const provider = rows.providers as { enabled?: boolean } | null
-          if (!provider?.enabled) {
-            return json({ error: 'provider_disabled', provider: rows.provider_id }, 400)
-          }
+          const problem = await surfaceModelProblem(db, model)
+          if (problem) return problem
         }
 
         const column = surface === 'chat' ? 'chat_model' : 'agent_model'
@@ -467,6 +584,37 @@ Deno.serve(async (req) => {
           .single()
         if (error) throw error
         return json({ settings: data })
+      }
+
+      case 'set_surface_fallbacks': {
+        // { surface: 'chat' | 'agent', models: string[] } — replaces the whole list.
+        const surface = String(args.surface ?? '')
+        if (surface !== 'chat' && surface !== 'agent') {
+          return json({ error: 'bad_surface' }, 400)
+        }
+        if (!Array.isArray(args.models)) return json({ error: 'models_required' }, 400)
+
+        const models = [...new Set((args.models as unknown[]).map((m) => String(m)))]
+        if (models.length > 10) {
+          return json({ error: 'too_many', message: 'Ten fallbacks is the most a chain can hold.' }, 400)
+        }
+
+        // Checked before anything is written, so a bad entry cannot leave the
+        // list half replaced.
+        for (const m of models) {
+          const problem = await surfaceModelProblem(db, m)
+          if (problem) return problem
+        }
+
+        const { error: delErr } = await db.from('surface_fallbacks').delete().eq('surface', surface)
+        if (delErr) throw delErr
+        if (models.length > 0) {
+          const { error: insErr } = await db.from('surface_fallbacks').insert(
+            models.map((model, i) => ({ surface, position: i + 1, model })),
+          )
+          if (insErr) throw insErr
+        }
+        return json({ surface, models })
       }
 
       case 'set_billing_mode': {

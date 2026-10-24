@@ -20,6 +20,9 @@ export const FORBIDDEN_SECRETS = new Set([
   'SUPABASE_SERVICE_ROLE_API_KEY',
   'STRIPE_API_KEY',
   'STRIPE_SECRET_API_KEY',
+  // A tool's credential, not a model provider's. A custom provider pointed at
+  // another host must not be able to name it.
+  'BRAVE_SEARCH_API_KEY',
 ])
 
 export function isAllowedSecretName(name: string | null | undefined): boolean {

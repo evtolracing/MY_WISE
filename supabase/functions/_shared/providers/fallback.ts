@@ -65,14 +65,15 @@ export interface FallbackReport {
  *     retrying brings it back.
  *   - busy or broken (429, 5xx, timeout): yes, if we have somewhere to go.
  *     Transient, but the user is waiting now.
- *   - 401/403 on a platform-owned key: yes. The key is ours and has expired or
- *     been revoked; the next candidate may use a different provider's key, and
- *     the user did nothing wrong. A customer's own key is never skipped — that
- *     rejection is theirs to hear about.
- *   - anything else (400, and 401/403 with no candidate given): no. We sent
- *     something wrong. Sending the same wrong thing to a second model wastes
- *     the user's time and our money, and produces two confusing log lines
- *     instead of one.
+ *   - a platform-owned provider that cannot serve us at all — key rejected
+ *     (401/403), payment required (402) or an empty balance: yes. The account
+ *     is ours, the user did nothing wrong, and another provider can answer. A
+ *     customer's own key is never skipped — that rejection is theirs to hear
+ *     about.
+ *   - anything else (400 and the like, or a blocked provider with no candidate
+ *     given): no. We sent something wrong. Sending the same wrong thing to a
+ *     second model wastes the user's time and our money, and produces two
+ *     confusing log lines instead of one.
  */
 export function shouldFallBack(err: unknown, candidate?: Candidate): boolean {
   if (!(err instanceof ProviderError)) {
@@ -80,8 +81,31 @@ export function shouldFallBack(err: unknown, candidate?: Candidate): boolean {
     // elsewhere; an abort is filtered out by the caller before it gets here.
     return true
   }
-  if ((err.status === 401 || err.status === 403) && candidate && !candidate.byok) return true
+  if (err.isProviderBlocked && candidate && !candidate.byok) return true
   return err.isModelNotFound || err.retryable
+}
+
+// A provider whose account is blocked stays blocked for more than one request.
+// Without this every message — and every iteration of a tool loop — would dial
+// it, wait for the refusal, and only then move on. Per isolate and short on
+// purpose: a topped-up balance or a rotated key should be picked up within a
+// minute without anyone redeploying.
+const BLOCKED_FOR_MS = 60_000
+const blockedUntil = new Map<string, number>()
+
+export function noteProviderBlocked(providerId: string, now = Date.now()): void {
+  blockedUntil.set(providerId, now + BLOCKED_FOR_MS)
+}
+
+export function isProviderSkipped(providerId: string, now = Date.now()): boolean {
+  const until = blockedUntil.get(providerId)
+  if (until === undefined) return false
+  if (until <= now) { blockedUntil.delete(providerId); return false }
+  return true
+}
+
+export function clearBlockedProviders(): void {
+  blockedUntil.clear()
 }
 
 /**
@@ -116,6 +140,14 @@ export async function* streamWithFallback(
     const candidate = candidates[i]
     const next = candidates[i + 1] ?? null
 
+    // Known-blocked and there is somewhere else to go: do not wait to be told
+    // again. The last candidate is always tried, so this cannot leave a
+    // request with nothing.
+    if (next && !candidate.byok && isProviderSkipped(candidate.config.id)) {
+      console.warn(`[providers] skipping ${candidate.model}: ${candidate.config.id} is blocked`)
+      continue
+    }
+
     // The guard. Set the instant something the USER can see reaches them.
     let delivered = false
 
@@ -144,6 +176,13 @@ export async function* streamWithFallback(
 
       // Past the point of no return: the user has already read part of this.
       if (delivered) throw err
+
+      if (err instanceof ProviderError && err.isProviderBlocked && !candidate.byok) {
+        noteProviderBlocked(candidate.config.id)
+        console.error(
+          `[providers] ${candidate.config.id} is blocked (${err.status}): ${err.message}`,
+        )
+      }
 
       if (!shouldFallBack(err, candidate)) throw err
 
