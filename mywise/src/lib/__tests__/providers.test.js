@@ -465,6 +465,15 @@ describe('shouldFallBack', () => {
   it('moves on from a network-level failure', () => {
     expect(shouldFallBack(new TypeError('fetch failed'))).toBe(true)
   })
+
+  it('moves on from a rejected platform key, but not a customer key', () => {
+    const platform = { model: 'm', config: { id: 'openrouter' } }
+    const customer = { ...platform, byok: { keyId: 'k' } }
+    expect(shouldFallBack(err(401, 'API key expired'), platform)).toBe(true)
+    expect(shouldFallBack(err(403, 'forbidden'), platform)).toBe(true)
+    expect(shouldFallBack(err(401, 'API key expired'), customer)).toBe(false)
+    expect(shouldFallBack(err(400, 'bad schema'), platform)).toBe(false)
+  })
 })
 
 // ─── The fallback chain ───────────────────────────────────────────────────────
@@ -591,6 +600,35 @@ describe('streamWithFallback', () => {
       (r) => reports.push(r),
     ))).rejects.toThrow(/invalid schema/)
     expect(reports).toEqual([])
+  })
+
+  it('falls through an expired platform key without quarantining the model', async () => {
+    const reports = []
+    const expired = () => function* () {
+      throw new ProviderError('API key expired', 401, 'openrouter', '')
+      // eslint-disable-next-line no-unreachable
+      yield
+    }
+    const out = await drain(streamWithFallback(
+      [fakeCandidate('openai/gpt-5.6-luna', expired()), fakeCandidate('claude-sonnet-5', works('hi'))],
+      { messages: [] },
+      (r) => reports.push(r),
+    ))
+    expect(out.filter((e) => e.type === 'text').map((e) => e.delta)).toEqual(['hi'])
+    expect(reports[0].modelGone).toBe(false)
+  })
+
+  it('does not hide a rejected customer key behind a platform model', async () => {
+    const rejected = () => function* () {
+      throw new ProviderError('unauthorized', 401, 'openai', '')
+      // eslint-disable-next-line no-unreachable
+      yield
+    }
+    const own = { ...fakeCandidate('gpt-x', rejected()), byok: { keyId: 'k1' } }
+    await expect(drain(streamWithFallback(
+      [own, fakeCandidate('claude-sonnet-5', works('hi'))],
+      { messages: [] },
+    ))).rejects.toThrow(/unauthorized/)
   })
 
   it('passes an abort straight through without trying anything else', async () => {

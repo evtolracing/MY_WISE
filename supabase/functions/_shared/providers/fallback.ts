@@ -59,22 +59,28 @@ export interface FallbackReport {
 /**
  * Should we move on from this candidate?
  *
- * Pure, and the interesting half of this file. Three cases:
+ * Pure, and the interesting half of this file. Four cases:
  *
  *   - model not found: yes, permanently. The model is gone and no amount of
  *     retrying brings it back.
  *   - busy or broken (429, 5xx, timeout): yes, if we have somewhere to go.
  *     Transient, but the user is waiting now.
- *   - anything else (400, 401, 403): no. We sent something wrong, or the key
- *     is bad. Sending the same wrong thing to a second model wastes the user's
- *     time and our money, and produces two confusing log lines instead of one.
+ *   - 401/403 on a platform-owned key: yes. The key is ours and has expired or
+ *     been revoked; the next candidate may use a different provider's key, and
+ *     the user did nothing wrong. A customer's own key is never skipped — that
+ *     rejection is theirs to hear about.
+ *   - anything else (400, and 401/403 with no candidate given): no. We sent
+ *     something wrong. Sending the same wrong thing to a second model wastes
+ *     the user's time and our money, and produces two confusing log lines
+ *     instead of one.
  */
-export function shouldFallBack(err: unknown): boolean {
+export function shouldFallBack(err: unknown, candidate?: Candidate): boolean {
   if (!(err instanceof ProviderError)) {
     // A network-level failure — DNS, connection reset, abort. Worth one try
     // elsewhere; an abort is filtered out by the caller before it gets here.
     return true
   }
+  if ((err.status === 401 || err.status === 403) && candidate && !candidate.byok) return true
   return err.isModelNotFound || err.retryable
 }
 
@@ -139,7 +145,7 @@ export async function* streamWithFallback(
       // Past the point of no return: the user has already read part of this.
       if (delivered) throw err
 
-      if (!shouldFallBack(err)) throw err
+      if (!shouldFallBack(err, candidate)) throw err
 
       // A customer's own endpoint saying "no such model" is about THEIR model
       // name. Reporting it as gone would let a typo take the registry model of
